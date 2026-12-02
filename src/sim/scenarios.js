@@ -1,0 +1,280 @@
+// @ts-check
+import {
+  PHASES,
+  TEAM_A_FACING_Y,
+  TEAM_B_FACING_Y,
+  setPlayerPos,
+  zeroAllVelocities,
+  syncPrevTransforms,
+} from './state.js';
+import { getFormationPositions } from './formations.js';
+import { emit, EVENT_TYPES } from './events.js';
+
+/**
+ * Reset all 22 players to 4-4-2 kickoff formation and default facings.
+ * @param {import('./state.js').MatchState} state
+ * @param {import('./PitchGeometry.js').PitchGeometry} geometry
+ */
+function resetToKickoffFormation(state, geometry) {
+  getFormationPositions('4-4-2', 'A', geometry, state.players.pos, state.players.role, 0);
+  getFormationPositions('4-4-2', 'B', geometry, state.players.pos, state.players.role, 11);
+  for (let i = 0; i < 11; i++) {
+    state.players.rotY[i] = TEAM_A_FACING_Y;
+  }
+  for (let i = 11; i < 22; i++) {
+    state.players.rotY[i] = TEAM_B_FACING_Y;
+  }
+}
+
+/**
+ * Finalize scenario application: zero velocities, sync prev transforms, set phase/id, emit event.
+ * @param {import('./state.js').MatchState} state
+ * @param {string} id
+ * @param {string} phase
+ */
+function finalizeScenario(state, id, phase) {
+  zeroAllVelocities(state);
+  syncPrevTransforms(state);
+  state.phase = phase;
+  state.scenario.id = id;
+  emit(state, EVENT_TYPES.SCENARIO_LOADED);
+}
+
+/**
+ * Set ball position on ground.
+ * @param {import('./state.js').MatchState} state
+ * @param {number} x
+ * @param {number} z
+ * @param {number} ballRadius
+ */
+function setBallGroundPos(state, x, z, ballRadius) {
+  state.ball.pos[0] = x;
+  state.ball.pos[1] = ballRadius;
+  state.ball.pos[2] = z;
+}
+
+/**
+ * @typedef {Object} ScenarioDef
+ * @property {string} id
+ * @property {string} label
+ * @property {(state: import('./state.js').MatchState, geometry: import('./PitchGeometry.js').PitchGeometry, tuning: Readonly<import('../config/loadTuning.js').TuningConfig>) => void} apply
+ */
+
+/** @type {ScenarioDef[]} */
+export const SCENARIOS = [
+  {
+    id: 'kickoff',
+    label: '1. Kickoff (4-4-2)',
+    apply(state, geometry, tuning) {
+      resetToKickoffFormation(state, geometry);
+      setBallGroundPos(state, 0, 0, tuning.ball.radius);
+      finalizeScenario(state, 'kickoff', PHASES.KICKOFF);
+    },
+  },
+  {
+    id: 'penalty',
+    label: '2. Penalty Kick',
+    apply(state, geometry, tuning) {
+      resetToKickoffFormation(state, geometry);
+      const spot = geometry.getPenaltySpot('B');
+      const goalB = geometry.getGoalCenter('B');
+      setBallGroundPos(state, spot.x, spot.z, tuning.ball.radius);
+
+      // Team A taker (index 9) 2 m behind spot facing +X; Team B GK (index 11) on goal line facing -X
+      setPlayerPos(state, 9, spot.x - 2, 0, 0);
+      state.players.rotY[9] = TEAM_A_FACING_Y;
+      setPlayerPos(state, 11, goalB.x, 0, 0);
+      state.players.rotY[11] = TEAM_B_FACING_Y;
+
+      // Place other 20 players outside Team B's penalty box along the front box edge
+      const boxFrontX = goalB.x - geometry.penaltyAreaLength - 1.5;
+      let slot = 0;
+      for (let i = 0; i < 22; i++) {
+        if (i === 9 || i === 11) continue;
+        // Spread across [-halfPenaltyAreaWidth, +halfPenaltyAreaWidth] with >= 1.8m spacing
+        const z = -geometry.halfPenaltyAreaWidth + slot * 2.0;
+        const rowOffset = slot >= 20 ? -2.0 : 0;
+        setPlayerPos(state, i, boxFrontX + rowOffset, 0, Math.min(geometry.halfWidth - 1, z));
+        state.players.rotY[i] = TEAM_A_FACING_Y;
+        slot++;
+      }
+
+      finalizeScenario(state, 'penalty', PHASES.PENALTY);
+    },
+  },
+  {
+    id: 'counter2v1',
+    label: '3. Counter 2v1',
+    apply(state, geometry, tuning) {
+      resetToKickoffFormation(state, geometry);
+      const goalB = geometry.getGoalCenter('B');
+
+      // Team A attackers (9, 10) near center circle moving toward B's goal; ball with index 9
+      setPlayerPos(state, 9, 2, 0, -3);
+      setPlayerPos(state, 10, 4, 0, 5);
+      setBallGroundPos(state, 2.5, -3, tuning.ball.radius);
+
+      // Team B defender (12) 20 m from B's goal; GK (11) on line
+      setPlayerPos(state, 12, goalB.x - 20, 0, 1);
+      setPlayerPos(state, 11, goalB.x - 0.5, 0, 0);
+
+      // Remaining players deeper in A's half
+      for (let i = 1; i < 9; i++) {
+        setPlayerPos(state, i, -geometry.halfLength * 0.55 - (i % 3) * 3, 0, (i - 4.5) * 5);
+      }
+      for (let i = 13; i < 22; i++) {
+        setPlayerPos(state, i, -geometry.halfLength * 0.35 - (i % 3) * 3, 0, (i - 17) * 5);
+      }
+
+      finalizeScenario(state, 'counter2v1', PHASES.OPEN_PLAY);
+    },
+  },
+  {
+    id: 'cornerLeft',
+    label: '4. Corner Left (Top)',
+    apply(state, geometry, tuning) {
+      resetToKickoffFormation(state, geometry);
+      const corner = geometry.getCornerArc('B', 'top');
+      const goalB = geometry.getGoalCenter('B');
+      setBallGroundPos(state, corner.x - 0.3, corner.z - 0.3, tuning.ball.radius);
+
+      // Team A corner taker (index 7) beside arc
+      setPlayerPos(state, 7, corner.x - 1.2, 0, corner.z - 0.8);
+      state.players.rotY[7] = Math.PI;
+
+      // 6 Team A attackers inside/around B's box
+      const attackers = [3, 4, 5, 8, 9, 10];
+      const attOffsets = [
+        [-8, -5],
+        [-11, 2],
+        [-6, 4],
+        [-14, -2],
+        [-5, -1],
+        [-9, 6],
+      ];
+      for (let k = 0; k < attackers.length; k++) {
+        setPlayerPos(
+          state,
+          attackers[k],
+          goalB.x + attOffsets[k][0],
+          0,
+          attOffsets[k][1]
+        );
+      }
+
+      // Team B GK + 7 defenders inside/around B's box
+      setPlayerPos(state, 11, goalB.x - 0.6, 0, 0.5);
+      const defenders = [12, 13, 14, 15, 16, 17, 18];
+      const defOffsets = [
+        [-3, -3],
+        [-4, 2.5],
+        [-7, -2],
+        [-7, 1],
+        [-10, -4],
+        [-12, 4],
+        [-2, 5],
+      ];
+      for (let k = 0; k < defenders.length; k++) {
+        setPlayerPos(
+          state,
+          defenders[k],
+          goalB.x + defOffsets[k][0],
+          0,
+          defOffsets[k][1]
+        );
+      }
+
+      finalizeScenario(state, 'cornerLeft', PHASES.CORNER);
+    },
+  },
+  {
+    id: 'tightAngleShot',
+    label: '5. Tight Angle Shot',
+    apply(state, geometry, tuning) {
+      resetToKickoffFormation(state, geometry);
+      const goalB = geometry.getGoalCenter('B');
+
+      // Team A attacker (index 9) 8 m from B's goal line and 12 m wide of center
+      const ax = goalB.x - 8;
+      const az = 12;
+      setPlayerPos(state, 9, ax, 0, az);
+      setBallGroundPos(state, ax + 0.5, az - 0.3, tuning.ball.radius);
+
+      // Team B GK near the near post
+      setPlayerPos(state, 11, goalB.x - 0.6, 0, geometry.halfGoalWidth - 0.6);
+
+      finalizeScenario(state, 'tightAngleShot', PHASES.OPEN_PLAY);
+    },
+  },
+  {
+    id: 'highPressTrap',
+    label: '6. High Press Trap',
+    apply(state, geometry, tuning) {
+      resetToKickoffFormation(state, geometry);
+      const goalB = geometry.getGoalCenter('B');
+
+      // Team B GK (11) with ball inside 6-yard box
+      const gkX = goalB.x - geometry.sixYardLength * 0.5;
+      setPlayerPos(state, 11, gkX, 0, 0);
+      setBallGroundPos(state, gkX - 0.6, 0, tuning.ball.radius);
+
+      // 3 Team A pressers near edge of B's penalty box
+      const boxEdgeX = goalB.x - geometry.penaltyAreaLength - 1.0;
+      setPlayerPos(state, 9, boxEdgeX, 0, 0);
+      setPlayerPos(state, 10, boxEdgeX, 0, 8);
+      setPlayerPos(state, 8, boxEdgeX, 0, -8);
+
+      // 2 Team B defenders split wide near box corners
+      setPlayerPos(state, 12, goalB.x - geometry.penaltyAreaLength + 2, 0, geometry.halfPenaltyAreaWidth - 2);
+      setPlayerPos(state, 13, goalB.x - geometry.penaltyAreaLength + 2, 0, -geometry.halfPenaltyAreaWidth + 2);
+
+      finalizeScenario(state, 'highPressTrap', PHASES.OPEN_PLAY);
+    },
+  },
+  {
+    id: 'gk1v1',
+    label: '7. GK 1v1',
+    apply(state, geometry, tuning) {
+      resetToKickoffFormation(state, geometry);
+      const goalB = geometry.getGoalCenter('B');
+
+      // Team A attacker (index 9) 16 m from B's goal line on z = 0 with ball
+      setPlayerPos(state, 9, goalB.x - 16, 0, 0);
+      setBallGroundPos(state, goalB.x - 15.2, 0, tuning.ball.radius);
+
+      // Team B GK on line
+      setPlayerPos(state, 11, goalB.x - 0.5, 0, 0);
+
+      // All other defenders behind halfway line (in A's half)
+      for (let i = 12; i < 22; i++) {
+        setPlayerPos(state, i, -4 - (i - 12) * 1.5, 0, ((i % 4) - 1.5) * 6);
+      }
+
+      finalizeScenario(state, 'gk1v1', PHASES.OPEN_PLAY);
+    },
+  },
+  // TODO: Offside scenario does not reflect the real rule — see docs/KNOWN_ISSUES.md (fix in Phase 8).
+  {
+    id: 'offsideTrap',
+    label: '8. Offside Trap',
+    apply(state, geometry, tuning) {
+      resetToKickoffFormation(state, geometry);
+
+      // Team B back 4 (12..15) aligned at same X = 5 m inside B's half
+      const lineX = 5;
+      const zSpread = [-15, -5, 5, 15];
+      for (let k = 0; k < 4; k++) {
+        setPlayerPos(state, 12 + k, lineX, 0, zSpread[k]);
+      }
+
+      // Team A striker (index 9) 1.5 m beyond them toward B's goal
+      setPlayerPos(state, 9, lineX + 1.5, 0, 2);
+
+      // Team A midfielder (index 5) with ball at halfway line
+      setPlayerPos(state, 5, 0, 0, -2);
+      setBallGroundPos(state, 0.5, -2, tuning.ball.radius);
+
+      finalizeScenario(state, 'offsideTrap', PHASES.OPEN_PLAY);
+    },
+  },
+];

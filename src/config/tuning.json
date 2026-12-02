@@ -13,9 +13,13 @@
     "sixYardLength": 5.5,
     "sixYardWidth": 18.32,
     "penaltySpotDistance": 11,
+    "penaltyArcRadius": 9.15,
     "centerCircleRadius": 9.15,
     "cornerArcRadius": 1.0,
-    "lineWidth": 0.12
+    "lineWidth": 0.12,
+    "stripeCount": 14,
+    "grassColorA": "#2e7d32",
+    "grassColorB": "#388e3c"
   },
   "loop": {
     "physicsHz": 120,
@@ -27,14 +31,65 @@
     "defaultSeed": 12345
   },
   "demo": {
+    "mode": "circle",
     "speed": 10,
+    "sweepSpeed": 30,
     "radius": 20,
     "visualRadius": 0.3
   },
+  "events": {
+    "capacity": 256
+  },
+  "ball": {
+    "radius": 0.11,
+    "mass": 0.43
+  },
   "camera": {
-    "distance": 40,
-    "height": 25,
-    "fov": 0.65
+    "mode": "broadcast",
+    "baseDistance": 38,
+    "minDistance": 30,
+    "maxDistance": 52,
+    "pitchDeg": 35,
+    "fovDeg": 36,
+    "omegaPosX": 3.5,
+    "omegaPosYZ": 2.5,
+    "omegaLook": 6,
+    "omegaZoom": 1.5,
+    "maxSpeed": 20,
+    "deadRadius": 3,
+    "centroidRadius": 25,
+    "lookAheadMax": 10,
+    "lookAheadFlipSeconds": 1.2,
+    "fastBallSpeed": 20,
+    "fastBallExtra": 6,
+    "edgeMargin": 6,
+    "presets": {
+      "broadcast": { "baseDistance": 38, "pitchDeg": 35, "fovDeg": 36 },
+      "dls": { "baseDistance": 30, "pitchDeg": 48, "fovDeg": 45 }
+    }
+  },
+  "quality": {
+    "low": {
+      "shadowsEnabled": false,
+      "shadowMapSize": 1024,
+      "hardwareScalingLevel": 1.5,
+      "msaaSamples": 0,
+      "stadiumEnabled": false
+    },
+    "medium": {
+      "shadowsEnabled": true,
+      "shadowMapSize": 1024,
+      "hardwareScalingLevel": 1.0,
+      "msaaSamples": 2,
+      "stadiumEnabled": true
+    },
+    "high": {
+      "shadowsEnabled": true,
+      "shadowMapSize": 2048,
+      "hardwareScalingLevel": 1.0,
+      "msaaSamples": 4,
+      "stadiumEnabled": true
+    }
   },
   "debug": {
     "showHud": true

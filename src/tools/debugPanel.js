@@ -1,14 +1,27 @@
 // @ts-check
 import GUI from 'lil-gui';
+import { EVENT_TYPES } from '../sim/events.js';
 
 /**
  * @typedef {Object} DebugPanelOptions
  * @property {Readonly<import('../config/loadTuning.js').TuningConfig>} tuning
- * @property {{ speed: number, radius: number }} liveDemoCfg
+ * @property {{ mode: string, speed: number, sweepSpeed: number, radius: number }} liveDemoCfg
  * @property {number} seed
- * @property {(enabled: boolean) => void} onToggleOrbit
+ * @property {Array<{ id: string, label: string }>} scenarios
+ * @property {number} initialBallScale
+ * @property {import('../camera/cameraRig.js').CameraMode} initialCameraMode
+ * @property {import('../render/quality.js').QualityTier} initialQualityTier
+ * @property {(mode: import('../camera/cameraRig.js').CameraMode) => void} onCameraModeChange
+ * @property {(enabled: boolean) => void} onCameraDebugDrawChange
+ * @property {(tier: import('../render/quality.js').QualityTier) => void} onQualityTierChange
+ * @property {(scale: number) => void} onBallScaleChange
+ * @property {(scenarioIndex: number) => void} onLoadScenario
+ * @property {(action: () => void) => void} onQueueSimAction
+ * @property {(type: 'A' | 'B' | 'none') => void} onPossessionPreset
+ * @property {(where: 'ownBox' | 'halfway' | 'oppBox' | 'corner') => void} onTeleportBall
+ * @property {() => void} onSaveSnapshot
+ * @property {() => void} onLoadSnapshot
  * @property {() => void} onResetDemo
- * @property {() => boolean} isOrbitEnabled
  */
 
 /**
@@ -20,9 +33,21 @@ export function createDebugPanel({
   tuning,
   liveDemoCfg,
   seed,
-  onToggleOrbit,
+  scenarios,
+  initialBallScale,
+  initialCameraMode,
+  initialQualityTier,
+  onCameraModeChange,
+  onCameraDebugDrawChange,
+  onQualityTierChange,
+  onBallScaleChange,
+  onLoadScenario,
+  onQueueSimAction,
+  onPossessionPreset,
+  onTeleportBall,
+  onSaveSnapshot,
+  onLoadSnapshot,
   onResetDemo,
-  isOrbitEnabled,
 }) {
   const hudEl = document.createElement('div');
   hudEl.id = 'debug-hud';
@@ -42,7 +67,7 @@ export function createDebugPanel({
   hudEl.style.display = tuning.debug.showHud ? 'block' : 'none';
   document.body.appendChild(hudEl);
 
-  const gui = new GUI({ title: 'Phase 0.1 Debug' });
+  const gui = new GUI({ title: 'Phase 1 Debug' });
 
   const infoFolder = gui.addFolder('Tuning (Read-Only)');
   const infoState = {
@@ -54,12 +79,126 @@ export function createDebugPanel({
   infoFolder.add(infoState, 'pitch').name('Pitch').disable();
   infoFolder.add(infoState, 'seed').name('Seed').disable();
 
-  const demoFolder = gui.addFolder('Demo Body');
-  demoFolder.add(liveDemoCfg, 'speed', 1, 30, 0.5).name('demo.speed');
-  demoFolder.add(liveDemoCfg, 'radius', 2, 32, 0.5).name('demo.radius');
+  // Camera & Quality
+  const camFolder = gui.addFolder('Camera & Quality');
+  const camState = {
+    mode: initialCameraMode,
+    debugDraw: false,
+    quality: initialQualityTier,
+  };
+  const camModeController = camFolder
+    .add(camState, 'mode', ['broadcast', 'dls', 'debugOrbit'])
+    .name('Camera mode (C)')
+    .onChange((/** @type {import('../camera/cameraRig.js').CameraMode} */ val) => {
+      onCameraModeChange(val);
+    });
+  camFolder
+    .add(camState, 'debugDraw')
+    .name('Camera debug draw')
+    .onChange((/** @type {boolean} */ val) => {
+      onCameraDebugDrawChange(val);
+    });
+  camFolder
+    .add(camState, 'quality', ['low', 'medium', 'high'])
+    .name('Quality tier')
+    .onChange((/** @type {import('../render/quality.js').QualityTier} */ val) => {
+      onQualityTierChange(val);
+    });
+
+  // Temporary ball & possession test aids (removed in Phase 2)
+  const demoFolder = gui.addFolder('Temp Ball & Camera Aids');
+  demoFolder
+    .add(liveDemoCfg, 'mode', ['circle', 'sweep', 'stationary'])
+    .name('Ball mode');
+  demoFolder.add(liveDemoCfg, 'speed', 1, 30, 0.5).name('Circle speed');
+  demoFolder.add(liveDemoCfg, 'sweepSpeed', 5, 45, 1).name('Sweep speed');
+  demoFolder.add(liveDemoCfg, 'radius', 2, 32, 0.5).name('Circle radius');
+  const visualState = { ballScale: initialBallScale };
+  demoFolder
+    .add(visualState, 'ballScale', 1, 4, 0.1)
+    .name('Ball scale')
+    .onChange((/** @type {number} */ val) => {
+      onBallScaleChange(val);
+    });
+  demoFolder
+    .add({ fn: () => onPossessionPreset('A') }, 'fn')
+    .name('Possession: A striker');
+  demoFolder
+    .add({ fn: () => onPossessionPreset('B') }, 'fn')
+    .name('Possession: B striker');
+  demoFolder
+    .add({ fn: () => onPossessionPreset('none') }, 'fn')
+    .name('Possession: none');
+  demoFolder
+    .add({ fn: () => onTeleportBall('ownBox') }, 'fn')
+    .name('Ball -> Own box');
+  demoFolder
+    .add({ fn: () => onTeleportBall('halfway') }, 'fn')
+    .name('Ball -> Halfway');
+  demoFolder
+    .add({ fn: () => onTeleportBall('oppBox') }, 'fn')
+    .name('Ball -> Opposition box');
+  demoFolder
+    .add({ fn: () => onTeleportBall('corner') }, 'fn')
+    .name('Ball -> Near corner flag');
+
+  // Scenarios
+  const scenarioFolder = gui.addFolder('Scenarios (1-8 / F1-F8)');
+  /** @type {Record<string, number>} */
+  const scenarioOptions = {};
+  for (let i = 0; i < scenarios.length; i++) {
+    scenarioOptions[scenarios[i].label] = i;
+  }
+  const scenarioState = {
+    selectedIndex: 0,
+    load() {
+      onLoadScenario(Number(scenarioState.selectedIndex));
+    },
+  };
+  const scenarioController = scenarioFolder
+    .add(scenarioState, 'selectedIndex', scenarioOptions)
+    .name('Scenario');
+  scenarioFolder.add(scenarioState, 'load').name('Load');
+
+  // Test events (queued to run at start of next physicsStep)
+  const eventsFolder = gui.addFolder('Emit Test Event');
+  const queueEvent = (/** @type {number} */ type, /** @type {number} */ a) => {
+    onQueueSimAction(() => {
+      // Handled by main.js emit wrapper
+      void type;
+      void a;
+    });
+  };
+  void queueEvent;
+  eventsFolder
+    .add({ fn: () => onEmitEvent(EVENT_TYPES.BALL_KICKED, 18.2) }, 'fn')
+    .name('BALL_KICKED');
+  eventsFolder
+    .add({ fn: () => onEmitEvent(EVENT_TYPES.POST_HIT, 12.5) }, 'fn')
+    .name('POST_HIT');
+  eventsFolder
+    .add({ fn: () => onEmitEvent(EVENT_TYPES.GOAL_SCORED, 1.0) }, 'fn')
+    .name('GOAL_SCORED');
+  eventsFolder
+    .add({ fn: () => onEmitEvent(EVENT_TYPES.WHISTLE, 0.0) }, 'fn')
+    .name('WHISTLE');
+
+  /** @type {Array<{ type: number, a: number }>} */
+  const pendingEvents = [];
+  /**
+   * @param {number} type
+   * @param {number} a
+   */
+  function onEmitEvent(type, a) {
+    pendingEvents.push({ type, a });
+  }
+
+  // Snapshots
+  const snapFolder = gui.addFolder('Snapshots');
+  snapFolder.add({ fn: () => onSaveSnapshot() }, 'fn').name('Save snapshot');
+  snapFolder.add({ fn: () => onLoadSnapshot() }, 'fn').name('Load snapshot');
 
   const controlsState = {
-    orbitCamera: isOrbitEnabled(),
     showHud: tuning.debug.showHud,
     blockMainThread2s() {
       const start = performance.now();
@@ -80,12 +219,6 @@ export function createDebugPanel({
   };
 
   gui
-    .add(controlsState, 'orbitCamera')
-    .name('Orbit camera')
-    .onChange((/** @type {boolean} */ val) => {
-      onToggleOrbit(val);
-    });
-  gui
     .add(controlsState, 'showHud')
     .name('Show HUD')
     .onChange((/** @type {boolean} */ val) => {
@@ -96,12 +229,31 @@ export function createDebugPanel({
   gui.add(controlsState, 'copySeedUrl').name('Copy seed URL');
 
   /**
+   * @param {number} index
+   */
+  function setSelectedScenarioIndex(index) {
+    scenarioState.selectedIndex = index;
+    scenarioController.updateDisplay();
+  }
+
+  /**
+   * @param {import('../camera/cameraRig.js').CameraMode} mode
+   */
+  function setCameraMode(mode) {
+    camState.mode = mode;
+    camModeController.updateDisplay();
+  }
+
+  /**
    * Update HUD text once per render frame.
    * @param {number} fps
    * @param {import('../core/loop.js').LoopStats} stats
    * @param {boolean} paused
+   * @param {import('../sim/state.js').MatchState} state
+   * @param {string} snapshotStatus
+   * @param {{ mode: string, D: number, lookAhead: number, trackedX: number, trackedZ: number, focusX: number, focusZ: number, camSpeed: number }} camHud
    */
-  function update(fps, stats, paused) {
+  function update(fps, stats, paused, state, snapshotStatus, camHud) {
     if (hudEl.style.display === 'none') {
       return;
     }
@@ -114,7 +266,13 @@ export function createDebugPanel({
       `Last frame substeps:  ${stats.lastFrameSubsteps}\n` +
       `Dropped-substep frms: ${stats.droppedSubstepFrames}\n` +
       `Seed:                 ${seed}\n` +
-      `Paused:               ${paused}`;
+      `Paused:               ${paused}\n` +
+      `Phase:                ${state.phase}\n` +
+      `Scenario:             ${state.scenario.id || '(none)'}\n` +
+      `Events dropped:       ${state.events.dropped}\n` +
+      `Snapshot:             ${snapshotStatus}\n` +
+      `Cam: ${camHud.mode} D=${camHud.D.toFixed(1)} LA=${camHud.lookAhead.toFixed(1)} spd=${camHud.camSpeed.toFixed(1)}\n` +
+      `Tracked: (${camHud.trackedX.toFixed(1)}, ${camHud.trackedZ.toFixed(1)}) Focus: (${camHud.focusX.toFixed(1)}, ${camHud.focusZ.toFixed(1)})`;
   }
 
   function destroy() {
@@ -124,6 +282,9 @@ export function createDebugPanel({
 
   return {
     update,
+    setSelectedScenarioIndex,
+    setCameraMode,
+    popPendingEvents: () => pendingEvents.splice(0, pendingEvents.length),
     destroy,
   };
 }

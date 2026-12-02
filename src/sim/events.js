@@ -1,0 +1,104 @@
+// @ts-check
+
+/** @readonly */
+export const EVENT_TYPES = Object.freeze({
+  BALL_KICKED: 0,
+  BALL_BOUNCED: 1,
+  POST_HIT: 2,
+  GOAL_SCORED: 3,
+  WHISTLE: 4,
+  FOUL_CALLED: 5,
+  PHASE_CHANGED: 6,
+  SCENARIO_LOADED: 7,
+  PLAYER_SWITCHED: 8,
+  DEBUG: 9,
+});
+
+/** @type {Readonly<Record<number, string>>} */
+export const EVENT_NAMES = Object.freeze(
+  Object.fromEntries(
+    Object.entries(EVENT_TYPES).map(([name, id]) => [id, name])
+  )
+);
+
+/**
+ * @typedef {Object} SimEventSlot
+ * @property {number} type
+ * @property {number} tick
+ * @property {number} a
+ * @property {number} b
+ * @property {number} c
+ * @property {number} d
+ * @property {number} i
+ * @property {number} j
+ */
+
+/**
+ * @typedef {Object} EventQueue
+ * @property {SimEventSlot[]} items
+ * @property {number} count
+ * @property {number} dropped
+ */
+
+/**
+ * Create a preallocated fixed-capacity event queue.
+ * @param {number} capacity
+ * @returns {EventQueue}
+ */
+export function createEventQueue(capacity) {
+  /** @type {SimEventSlot[]} */
+  const items = new Array(capacity);
+  for (let idx = 0; idx < capacity; idx++) {
+    items[idx] = { type: 0, tick: 0, a: 0, b: 0, c: 0, d: 0, i: -1, j: -1 };
+  }
+  return {
+    items,
+    count: 0,
+    dropped: 0,
+  };
+}
+
+/**
+ * Emit an event into the preallocated queue in-place (zero allocations).
+ * @param {{ meta: { tick: number }, events: EventQueue }} state
+ * @param {number} type
+ * @param {number} [a=0]
+ * @param {number} [b=0]
+ * @param {number} [c=0]
+ * @param {number} [d=0]
+ * @param {number} [i=-1]
+ * @param {number} [j=-1]
+ */
+export function emit(state, type, a = 0, b = 0, c = 0, d = 0, i = -1, j = -1) {
+  const q = state.events;
+  if (q.count >= q.items.length) {
+    q.dropped++;
+    return;
+  }
+  const slot = q.items[q.count];
+  slot.type = type;
+  slot.tick = state.meta.tick;
+  slot.a = a;
+  slot.b = b;
+  slot.c = c;
+  slot.d = d;
+  slot.i = i;
+  slot.j = j;
+  q.count++;
+}
+
+/**
+ * Drain all active events in order and reset count to 0.
+ * IMPORTANT: Handlers must NOT retain references to the passed `slot` object,
+ * because slots are reused in-place on subsequent ticks.
+ * @param {{ events: EventQueue }} state
+ * @param {(slot: SimEventSlot) => void} handler
+ */
+export function drainEvents(state, handler) {
+  const q = state.events;
+  const count = q.count;
+  for (let idx = 0; idx < count; idx++) {
+    handler(q.items[idx]);
+  }
+  q.count = 0;
+}

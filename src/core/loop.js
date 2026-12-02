@@ -128,6 +128,10 @@ export function createLoop({
     paused = false;
   }
 
+  function resetAccumulator() {
+    accumulator = 0;
+  }
+
   function isPaused() {
     return paused;
   }
@@ -136,6 +140,7 @@ export function createLoop({
     frame,
     pause,
     resume,
+    resetAccumulator,
     isPaused,
     stats,
   };

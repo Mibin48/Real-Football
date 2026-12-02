@@ -22,9 +22,13 @@
  * @property {number} sixYardLength
  * @property {number} sixYardWidth
  * @property {number} penaltySpotDistance
+ * @property {number} penaltyArcRadius
  * @property {number} centerCircleRadius
  * @property {number} cornerArcRadius
  * @property {number} lineWidth
+ * @property {number} [stripeCount]
+ * @property {string} [grassColorA]
+ * @property {string} [grassColorB]
  */
 
 /**
@@ -185,6 +189,40 @@ export function createPitchGeometry(pitchCfg) {
     );
   }
 
+  /**
+   * Compute points along the exterior penalty arc ("D") outside the penalty area.
+   * Side B is the exact point-reflection mirror (-x, -z) of Side A.
+   * @param {Side} side
+   * @param {number} [segments=24]
+   * @param {Vec3[]} [out]
+   * @returns {Vec3[]}
+   */
+  function getPenaltyArcPoints(side, segments = 24, out) {
+    const result = out ?? new Array(segments + 1);
+    const spot = getPenaltySpot(side);
+    const dir = getAttackDirection(side);
+    const radius = pitchCfg.penaltyArcRadius;
+    const distToBoxFront = pitchCfg.penaltyAreaLength - pitchCfg.penaltySpotDistance;
+    const cosMax = Math.min(1, Math.max(-1, distToBoxFront / radius));
+    const maxAngle = Math.acos(cosMax);
+
+    for (let i = 0; i <= segments; i++) {
+      const t = i / segments;
+      const angle = -maxAngle + 2 * maxAngle * t;
+      const x = spot.x + dir * radius * Math.cos(angle);
+      const z = spot.z + dir * radius * Math.sin(angle);
+      if (result[i]) {
+        result[i].x = x;
+        result[i].y = 0;
+        result[i].z = z;
+      } else {
+        result[i] = { x, y: 0, z };
+      }
+    }
+    result.length = segments + 1;
+    return result;
+  }
+
   return Object.freeze({
     length: pitchCfg.length,
     width: pitchCfg.width,
@@ -199,9 +237,13 @@ export function createPitchGeometry(pitchCfg) {
     sixYardLength: pitchCfg.sixYardLength,
     sixYardWidth: pitchCfg.sixYardWidth,
     penaltySpotDistance: pitchCfg.penaltySpotDistance,
+    penaltyArcRadius: pitchCfg.penaltyArcRadius,
     centerCircleRadius: pitchCfg.centerCircleRadius,
     cornerArcRadius: pitchCfg.cornerArcRadius,
     lineWidth: pitchCfg.lineWidth,
+    stripeCount: pitchCfg.stripeCount ?? 14,
+    grassColorA: pitchCfg.grassColorA ?? '#2e7d32',
+    grassColorB: pitchCfg.grassColorB ?? '#388e3c',
     halfLength,
     halfWidth,
     halfGoalWidth,
@@ -216,6 +258,7 @@ export function createPitchGeometry(pitchCfg) {
     distanceToGoalLine,
     getCornerArc,
     getPenaltySpot,
+    getPenaltyArcPoints,
     clampToPitch,
     isOutOfBounds,
     isGoal,

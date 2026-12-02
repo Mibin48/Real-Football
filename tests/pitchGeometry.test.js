@@ -52,6 +52,9 @@ describe('PitchGeometry', () => {
     expect(pitch.isGoal({ x: 52.5 + r + 0.5, y: 2.44, z: 0 }, r)).toBe(false);
     // Outside goal width (|z| >= halfGoalWidth) -> false
     expect(pitch.isGoal({ x: 52.5 + r + 0.5, y: 1.0, z: 3.66 }, r)).toBe(false);
+    // Explicit 3b check: x = 60 (behind net) -> false; x = 53 (inside goal) -> true
+    expect(pitch.isGoal({ x: 60, y: 1, z: 0 }, r)).toBe(false);
+    expect(pitch.isGoal({ x: 53, y: 1, z: 0 }, r)).toBe(true);
   });
 
   it('clampToPitch clamps coordinates and reuses optional out object', () => {

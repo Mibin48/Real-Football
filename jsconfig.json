@@ -9,5 +9,5 @@
     "resolveJsonModule": true,
     "skipLibCheck": true
   },
-  "include": ["src/**/*.js", "tests/**/*.js", "vite.config.js"]
+  "include": ["src/**/*.js", "tests/**/*.js", "tools/**/*.mjs", "vite.config.js"]
 }

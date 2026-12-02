@@ -26,11 +26,12 @@ function deepFreeze(obj) {
 }
 
 /**
- * Recursively validate that all numbers are finite and > 0.
+ * Recursively validate tuning fields.
+ * Numbers must be finite and > 0 (except msaaSamples which must be finite >= 0).
  * @param {unknown} node
  * @param {string} path
  */
-function validateNumbers(node, path) {
+function validateFields(node, path) {
   if (node === null || typeof node !== 'object' || Array.isArray(node)) {
     throw new Error(`Invalid tuning section "${path}": expected a plain object`);
   }
@@ -39,15 +40,20 @@ function validateNumbers(node, path) {
     const [key, val] = entries[i];
     const fullPath = path ? `${path}.${key}` : key;
     if (typeof val === 'number') {
-      if (!Number.isFinite(val) || val <= 0) {
+      const allowZero = key === 'msaaSamples';
+      if (!Number.isFinite(val) || (allowZero ? val < 0 : val <= 0)) {
         throw new Error(
-          `Invalid tuning value for "${fullPath}": expected a finite number > 0, got ${val}`
+          `Invalid tuning value for "${fullPath}": expected a finite number ${allowZero ? '>= 0' : '> 0'}, got ${val}`
         );
       }
     } else if (typeof val === 'boolean') {
-      // Valid boolean flag (e.g., debug.showHud)
+      // Valid boolean flag
+    } else if (typeof val === 'string') {
+      if (val.trim() === '') {
+        throw new Error(`Invalid tuning value for "${fullPath}": expected non-empty string`);
+      }
     } else if (val !== null && typeof val === 'object' && !Array.isArray(val)) {
-      validateNumbers(val, fullPath);
+      validateFields(val, fullPath);
     } else {
       throw new Error(
         `Invalid tuning value for "${fullPath}": unexpected type ${typeof val}`
@@ -65,12 +71,33 @@ export function loadTuning(raw = defaultTuning) {
   /** @type {TuningConfig} */
   const cloned = JSON.parse(JSON.stringify(raw));
 
-  validateNumbers(cloned, '');
+  validateFields(cloned, '');
 
   const { physicsHz, logicHz } = cloned.loop;
   if (!Number.isInteger(physicsHz) || !Number.isInteger(logicHz) || physicsHz % logicHz !== 0) {
     throw new Error(
       `Invalid tuning value for "loop.physicsHz" (${physicsHz}) / "loop.logicHz" (${logicHz}): physicsHz must be an integer multiple of logicHz`
+    );
+  }
+
+  if (!cloned.events || !Number.isInteger(cloned.events.capacity) || cloned.events.capacity < 1) {
+    throw new Error(
+      `Invalid tuning value for "events.capacity": expected an integer >= 1, got ${cloned.events?.capacity}`
+    );
+  }
+
+  if (!cloned.ball || typeof cloned.ball.radius !== 'number' || typeof cloned.ball.mass !== 'number') {
+    throw new Error('Invalid tuning section "ball": radius and mass are required');
+  }
+
+  const cam = cloned.camera;
+  if (
+    !cam ||
+    cam.minDistance > cam.baseDistance ||
+    cam.baseDistance > cam.maxDistance
+  ) {
+    throw new Error(
+      `Invalid tuning camera distances: require minDistance (${cam?.minDistance}) <= baseDistance (${cam?.baseDistance}) <= maxDistance (${cam?.maxDistance})`
     );
   }
 
