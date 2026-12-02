@@ -1,0 +1,42 @@
+{
+  "pitch": {
+    "length": 105,
+    "width": 68,
+    "goalWidth": 7.32,
+    "goalHeight": 2.44,
+    "goalDepth": 2.0,
+    "postRadius": 0.06,
+    "groundMargin": 6.0,
+    "lineElevation": 0.01,
+    "penaltyAreaLength": 16.5,
+    "penaltyAreaWidth": 40.32,
+    "sixYardLength": 5.5,
+    "sixYardWidth": 18.32,
+    "penaltySpotDistance": 11,
+    "centerCircleRadius": 9.15,
+    "cornerArcRadius": 1.0,
+    "lineWidth": 0.12
+  },
+  "loop": {
+    "physicsHz": 120,
+    "logicHz": 30,
+    "maxFrameDt": 0.05,
+    "maxSubstepsPerFrame": 6
+  },
+  "rng": {
+    "defaultSeed": 12345
+  },
+  "demo": {
+    "speed": 10,
+    "radius": 20,
+    "visualRadius": 0.3
+  },
+  "camera": {
+    "distance": 40,
+    "height": 25,
+    "fov": 0.65
+  },
+  "debug": {
+    "showHud": true
+  }
+}
