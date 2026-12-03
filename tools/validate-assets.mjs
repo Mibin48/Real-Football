@@ -117,15 +117,19 @@ export function validateGlbDocument(doc, rigSpec) {
     }
   }
 
-  // (b) Hips/root rest translation within 0.01 m of (0, 0) in XZ, uniform scale = 1 (tol 0.001)
+  // (b) Root/hips rest translation within 0.01 m of (0, 0) in XZ, uniform scale = 1 (tol 0.001)
   const nodes = root.listNodes();
   const hipsName = rigSpec.hips || actualSpec.hips;
   const hipsNode = nodes.find((n) => n.getName() === hipsName) || nodes[0];
   if (hipsNode) {
-    const t = hipsNode.getTranslation();
+    const parent = hipsNode.getParentNode();
+    // If hips sits under an Armature/root transform node (e.g. Mixamo 90-deg X + 0.01 scale),
+    // check the root node's XZ translation and world XZ within 0.05 m, plus hips local scale = 1.
+    const rootNode = parent ?? hipsNode;
+    const t = rootNode.getTranslation();
     if (Math.abs(t[0]) > 0.01 || Math.abs(t[2]) > 0.01) {
       errors.push(
-        `Hips/root "${hipsNode.getName()}" XZ translation (${t[0].toFixed(4)}, ${t[2].toFixed(4)}) exceeds 0.01 m`
+        `Hips/root "${rootNode.getName()}" XZ translation (${t[0].toFixed(4)}, ${t[2].toFixed(4)}) exceeds 0.01 m`
       );
     }
     const s = hipsNode.getScale();

@@ -41,11 +41,16 @@ function stripComments(src) {
 }
 
 describe('architecture & determinism', () => {
-  it('src/sim and src/camera/cameraMath.js have no forbidden APIs or render/ui/tools/DOM imports', () => {
+  it('src/sim, src/anim, src/camera/cameraMath.js, and src/input/inputMapping.js have no forbidden APIs or render/ui/tools/DOM imports', () => {
     const simDir = path.join(rootDir, 'src', 'sim');
+    const animDir = path.join(rootDir, 'src', 'anim');
+    const simFiles = collectJsFiles(simDir);
+    const animFiles = collectJsFiles(animDir);
     const files = [
-      ...collectJsFiles(simDir),
+      ...simFiles,
+      ...animFiles,
       path.join(rootDir, 'src', 'camera', 'cameraMath.js'),
+      path.join(rootDir, 'src', 'input', 'inputMapping.js'),
     ];
     const forbidden = [
       'Math.random',
@@ -56,6 +61,7 @@ describe('architecture & determinism', () => {
       'window.',
     ];
     const forbiddenImport = /from\s+['"][^'"]*\/(render|ui|tools)\b/;
+    const forbiddenSimImport = /from\s+['"][^'"]*\/(input|anim)\b/;
 
     expect(files.length).toBeGreaterThan(0);
     for (const file of files) {
@@ -70,14 +76,38 @@ describe('architecture & determinism', () => {
         `${path.relative(rootDir, file)} must not import from render, ui, or tools`
       ).toBe(false);
     }
+    for (const file of simFiles) {
+      const text = fs.readFileSync(file, 'utf8');
+      expect(
+        forbiddenSimImport.test(text),
+        `${path.relative(rootDir, file)} must not import from src/input or src/anim`
+      ).toBe(false);
+    }
   });
 
-  it('physicsStep and logicStep contain no per-tick allocations', () => {
-    const stepPath = path.join(rootDir, 'src', 'sim', 'step.js');
-    const stripped = stripComments(fs.readFileSync(stepPath, 'utf8'));
-    const forbiddenAlloc = ['new Array', 'new Float', 'new Uint', 'new Int', '[]'];
-    for (const token of forbiddenAlloc) {
-      expect(stripped, `src/sim/step.js must not contain ${token}`).not.toContain(token);
+  it('physicsStep, logicStep, ballPhysics, goalColliders, ballActions, locomotion, and playerSeparation contain no per-tick allocations', () => {
+    const simPaths = [
+      path.join(rootDir, 'src', 'sim', 'step.js'),
+      path.join(rootDir, 'src', 'sim', 'ballPhysics.js'),
+      path.join(rootDir, 'src', 'sim', 'goalColliders.js'),
+      path.join(rootDir, 'src', 'sim', 'ballActions.js'),
+      path.join(rootDir, 'src', 'sim', 'locomotion.js'),
+      path.join(rootDir, 'src', 'sim', 'playerSeparation.js'),
+    ];
+    for (const filePath of simPaths) {
+      const stripped = stripComments(fs.readFileSync(filePath, 'utf8'));
+      const rel = path.relative(rootDir, filePath);
+      const fnStart = stripped.indexOf('function ');
+      if (fnStart !== -1) {
+        const bodies = stripped.slice(fnStart);
+        const forbiddenAlloc = ['new Array', 'new Float', 'new Uint', 'new Int', '[]'];
+        for (const token of forbiddenAlloc) {
+          expect(bodies, `${rel} must not contain ${token} inside functions`).not.toContain(token);
+        }
+        expect(bodies, `${rel} must not contain 'new ' inside functions`).not.toMatch(/\bnew\s+[A-Z]/);
+        expect(bodies, `${rel} must not contain '{}' inside functions`).not.toContain('{}');
+        expect(bodies, `${rel} must not contain arrow closures inside functions`).not.toContain('=>');
+      }
     }
   });
 
@@ -127,8 +157,8 @@ describe('architecture & determinism', () => {
     const s2 = createMatchState(12345, tuning, pitch);
 
     for (let i = 0; i < 10_000; i++) {
-      physicsStep(s1, dt, tuning);
-      physicsStep(s2, dt, tuning);
+      physicsStep(s1, dt, tuning, pitch);
+      physicsStep(s2, dt, tuning, pitch);
     }
 
     expect(stateEquals(s1, s2)).toBe(true);

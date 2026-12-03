@@ -1,9 +1,52 @@
 // @ts-check
 import defaultTuning from './tuning.json' with { type: 'json' };
+import defaultAnim from './anim.json' with { type: 'json' };
 
 /**
- * @typedef {typeof defaultTuning} TuningConfig
+ * @typedef {typeof defaultTuning & {
+ *   anim: typeof defaultAnim,
+ *   playerRad: {
+ *     bodyRateStationary: number,
+ *     bodyRateSprint: number,
+ *     velHeadingRateJog: number,
+ *     velHeadingRateSprint: number,
+ *     jockeyBodyRate: number,
+ *   }
+ * }} TuningConfig
  */
+
+const UNIT_INTERVAL_KEYS = new Set([
+  'restitutionGround',
+  'restitutionLow',
+  'postRestitution',
+  'postTangentialKeep',
+  'insidePostRestitution',
+  'muGrass',
+  'defaultSpeedStat',
+  'inputDeadzone',
+  'walkBandMax',
+  'sprintStickMin',
+  'turnPenalty90',
+  'turnPenalty180',
+  'turnSlowFraction',
+  'staminaSoftLow',
+  'staminaMinMult',
+  'separationFraction',
+  'collisionSpeedLoss',
+  'keyboardWalkScale',
+  'gamepadDeadzone',
+  'lookAtNeckShare',
+  'lookAtHeadShare',
+]);
+
+const NON_NEGATIVE_KEYS = new Set([
+  'msaaSamples',
+  'insidePostBias',
+  'postJitterDeg',
+  'insidePostBiasDeg',
+  'spinDecayAir',
+  'magnusK',
+]);
 
 /**
  * Deep-freeze an object in place.
@@ -27,7 +70,6 @@ function deepFreeze(obj) {
 
 /**
  * Recursively validate tuning fields.
- * Numbers must be finite and > 0 (except msaaSamples which must be finite >= 0).
  * @param {unknown} node
  * @param {string} path
  */
@@ -39,11 +81,50 @@ function validateFields(node, path) {
   for (let i = 0; i < entries.length; i++) {
     const [key, val] = entries[i];
     const fullPath = path ? `${path}.${key}` : key;
+    if (key === 'strideAnchors') {
+      if (!Array.isArray(val) || val.length === 0) {
+        throw new Error(`Invalid tuning value for "${fullPath}": expected non-empty array`);
+      }
+      let prevSpd = -Infinity;
+      for (let k = 0; k < val.length; k++) {
+        const pair = val[k];
+        if (
+          !Array.isArray(pair) ||
+          pair.length !== 2 ||
+          !Number.isFinite(pair[0]) ||
+          !Number.isFinite(pair[1]) ||
+          pair[0] <= 0 ||
+          pair[1] <= 0
+        ) {
+          throw new Error(`Invalid strideAnchors entry at index ${k}`);
+        }
+        if (pair[0] <= prevSpd) {
+          throw new Error(`strideAnchors speeds must be strictly increasing (index ${k})`);
+        }
+        prevSpd = pair[0];
+      }
+      continue;
+    }
+
     if (typeof val === 'number') {
-      const allowZero = key === 'msaaSamples';
-      if (!Number.isFinite(val) || (allowZero ? val < 0 : val <= 0)) {
+      if (!Number.isFinite(val)) {
+        throw new Error(`Invalid tuning value for "${fullPath}": expected a finite number, got ${val}`);
+      }
+      if (UNIT_INTERVAL_KEYS.has(key)) {
+        if (val < 0 || val > 1) {
+          throw new Error(
+            `Invalid tuning value for "${fullPath}": expected number in [0, 1], got ${val}`
+          );
+        }
+      } else if (NON_NEGATIVE_KEYS.has(key)) {
+        if (val < 0) {
+          throw new Error(
+            `Invalid tuning value for "${fullPath}": expected number >= 0, got ${val}`
+          );
+        }
+      } else if (val <= 0) {
         throw new Error(
-          `Invalid tuning value for "${fullPath}": expected a finite number ${allowZero ? '>= 0' : '> 0'}, got ${val}`
+          `Invalid tuning value for "${fullPath}": expected a finite number > 0, got ${val}`
         );
       }
     } else if (typeof val === 'boolean') {
@@ -63,13 +144,15 @@ function validateFields(node, path) {
 }
 
 /**
- * Clone, validate, and deep-freeze tuning configuration.
- * @param {TuningConfig} [raw]
+ * Clone, validate, derive radian constants, attach validated anim config, and deep-freeze.
+ * @param {typeof defaultTuning} [raw]
+ * @param {typeof defaultAnim} [rawAnim]
  * @returns {Readonly<TuningConfig>}
  */
-export function loadTuning(raw = defaultTuning) {
-  /** @type {TuningConfig} */
+export function loadTuning(raw = defaultTuning, rawAnim = defaultAnim) {
+  /** @type {any} */
   const cloned = JSON.parse(JSON.stringify(raw));
+  cloned.anim = JSON.parse(JSON.stringify(rawAnim));
 
   validateFields(cloned, '');
 
@@ -89,6 +172,11 @@ export function loadTuning(raw = defaultTuning) {
   if (!cloned.ball || typeof cloned.ball.radius !== 'number' || typeof cloned.ball.mass !== 'number') {
     throw new Error('Invalid tuning section "ball": radius and mass are required');
   }
+  if (cloned.ball.insidePostBias !== 0 && cloned.ball.insidePostBias !== 1) {
+    throw new Error(
+      `Invalid tuning value for "ball.insidePostBias": expected 0 or 1, got ${cloned.ball.insidePostBias}`
+    );
+  }
 
   const cam = cloned.camera;
   if (
@@ -100,6 +188,15 @@ export function loadTuning(raw = defaultTuning) {
       `Invalid tuning camera distances: require minDistance (${cam?.minDistance}) <= baseDistance (${cam?.baseDistance}) <= maxDistance (${cam?.maxDistance})`
     );
   }
+
+  const degToRad = Math.PI / 180;
+  cloned.playerRad = {
+    bodyRateStationary: cloned.player.bodyRateStationaryDeg * degToRad,
+    bodyRateSprint: cloned.player.bodyRateSprintDeg * degToRad,
+    velHeadingRateJog: cloned.player.velHeadingRateJogDeg * degToRad,
+    velHeadingRateSprint: cloned.player.velHeadingRateSprintDeg * degToRad,
+    jockeyBodyRate: cloned.player.jockeyBodyRateDeg * degToRad,
+  };
 
   return deepFreeze(cloned);
 }

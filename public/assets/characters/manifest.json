@@ -1,0 +1,33 @@
+{
+  "characters": [
+    {
+      "id": "default",
+      "file": "character.glb",
+      "scale": 1.0,
+      "yawOffsetDeg": 0,
+      "bones": {
+        "hips": "mixamorig5:Hips",
+        "spine": "mixamorig5:Spine",
+        "chest": "mixamorig5:Spine2",
+        "neck": "mixamorig5:Neck",
+        "head": "mixamorig5:Head",
+        "leftFoot": "mixamorig5:LeftFoot",
+        "rightFoot": "mixamorig5:RightFoot"
+      },
+      "clips": {
+        "idle": { "name": "Idle", "cycleSeconds": 9.9667 },
+        "walk": { "name": "Walk", "cycleSeconds": 1.0667, "nominalSpeed": 1.8, "leftContactPhase": 0.0 },
+        "jog": { "name": "Jog", "cycleSeconds": 0.8667, "nominalSpeed": 5.2, "leftContactPhase": 0.0 },
+        "sprint": { "name": "Sprint", "cycleSeconds": 0.6667, "nominalSpeed": 8.4, "leftContactPhase": 0.0 },
+        "walkBack": { "name": "WalkBack", "cycleSeconds": 1.0667, "nominalSpeed": 1.8, "leftContactPhase": 0.0 },
+        "strafeL": { "name": "StrafeL", "cycleSeconds": 0.7333, "nominalSpeed": 2.6, "leftContactPhase": 0.0 },
+        "strafeR": { "name": "StrafeR", "cycleSeconds": 0.7667, "nominalSpeed": 2.6, "leftContactPhase": 0.0 }
+      }
+    }
+  ],
+  "teams": {
+    "A": [0.85, 0.18, 0.18],
+    "B": [0.18, 0.42, 0.90],
+    "GK": [0.95, 0.80, 0.15]
+  }
+}

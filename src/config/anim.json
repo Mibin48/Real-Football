@@ -1,0 +1,16 @@
+{
+  "blendSmoothTau": 0.06,
+  "pitchPerAccel": 0.012,
+  "maxPitchFwd": 0.20,
+  "maxPitchBack": 0.12,
+  "rollPerLateral": 0.012,
+  "maxRoll": 0.35,
+  "leanTau": 0.08,
+  "turnRollBoost": 1.5,
+  "lookAtFrontConeDeg": 120,
+  "lookAtMaxYawDeg": 35,
+  "lookAtMaxPitchDeg": 15,
+  "lookAtNeckShare": 0.6,
+  "lookAtHeadShare": 0.4,
+  "lookAtTau": 0.12
+}

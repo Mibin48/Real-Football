@@ -6,6 +6,8 @@ import {
   validateGlbDocument,
   checkBudget,
 } from '../tools/validate-assets.mjs';
+import { mergeClipsIntoCharacter } from '../tools/merge-clips.mjs';
+import { buildPlaceholderDocument, PLACEHOLDER_CLIPS } from '../tools/make-placeholder-rig.mjs';
 
 /**
  * Build a minimal 3-joint skinned glTF Document in memory.
@@ -95,5 +97,44 @@ describe('asset validator', () => {
     const err = checkBudget(2000 * 1024, 1500);
     expect(err).toContain('exceeds budget');
     expect(checkBudget(1000 * 1024, 1500)).toBeNull();
+  });
+
+  it('merges clips in-memory, strips non-joint tracks, and fails on mismatched joints', () => {
+    const charDoc = buildTestDoc();
+    const clipDoc = buildTestDoc();
+    clipDoc.getRoot().listAnimations()[0].setName('Orig');
+    // Add a non-joint animation track targeting BodyNode
+    const bodyNode = clipDoc.getRoot().listNodes().find((n) => n.getName() === 'BodyNode');
+    const buf = clipDoc.getRoot().listBuffers()[0];
+    const inAcc = clipDoc.createAccessor().setType('SCALAR').setArray(new Float32Array([0, 1])).setBuffer(buf);
+    const outAcc = clipDoc.createAccessor().setType('VEC3').setArray(new Float32Array([0, 0, 0, 1, 0, 0])).setBuffer(buf);
+    const smp = clipDoc.createAnimationSampler().setInput(inAcc).setOutput(outAcc);
+    const ch = clipDoc.createAnimationChannel().setTargetNode(bodyNode ?? null).setTargetPath('translation').setSampler(smp);
+    clipDoc.getRoot().listAnimations()[0].addSampler(smp).addChannel(ch);
+
+    const { warnings } = mergeClipsIntoCharacter(charDoc, [{ clipName: 'Walk', doc: clipDoc }]);
+    expect(warnings).toEqual([]);
+    const mergedWalk = charDoc.getRoot().listAnimations().find((a) => a.getName() === 'Walk');
+    expect(mergedWalk).toBeTruthy();
+    expect(mergedWalk?.listChannels().every((c) => c.getTargetNode()?.getName() !== 'BodyNode')).toBe(true);
+
+    const badClip = buildTestDoc({ omitJoint: true });
+    // Rename Spine to UnknownJoint and target it with an animation channel
+    const badJoint = badClip.getRoot().listNodes().find((n) => n.getName() === 'Spine');
+    badJoint?.setName('UnknownJoint');
+    badClip.getRoot().listAnimations()[0].listChannels()[0].setTargetNode(badJoint ?? null);
+    expect(() => mergeClipsIntoCharacter(charDoc, [{ clipName: 'Bad', doc: badClip }])).toThrow(
+      /UnknownJoint/
+    );
+  });
+
+  it('placeholder rig passes validator rules and contains all expected clips', () => {
+    const doc = buildPlaceholderDocument();
+    const spec = extractRigSpec(doc);
+    const res = validateGlbDocument(doc, spec);
+    expect(res.errors).toEqual([]);
+    for (const c of Object.values(PLACEHOLDER_CLIPS)) {
+      expect(spec.clips).toContain(c.name);
+    }
   });
 });

@@ -1,27 +1,76 @@
 // @ts-check
 import GUI from 'lil-gui';
 import { EVENT_TYPES } from '../sim/events.js';
+import { LOCO_STATES } from '../sim/state.js';
+import { computeStaminaMult, computeVSprintMax, strideLengthAt, cyclesPerSecondAt } from '../sim/locomotion.js';
+import ballPresets from '../config/ballPresets.json' with { type: 'json' };
+
+const LOCO_STATE_NAMES = ['IDLE', 'WALK', 'JOG', 'SPRINT', 'TURN', 'JOCKEY'];
+
+/**
+ * @typedef {Object} KickParams
+ * @property {number} speed
+ * @property {number} elevation
+ * @property {number} azimuth
+ * @property {number} backspin
+ * @property {number} curve
+ * @property {'A' | 'B'} team
+ */
+
+/**
+ * @typedef {Object} LabMetrics
+ * @property {number} flightTime
+ * @property {number} forwardDist
+ * @property {number} maxHeight
+ * @property {number | null} timeAt30m
+ * @property {number | null} devAt30m
+ */
 
 /**
  * @typedef {Object} DebugPanelOptions
  * @property {Readonly<import('../config/loadTuning.js').TuningConfig>} tuning
- * @property {{ mode: string, speed: number, sweepSpeed: number, radius: number }} liveDemoCfg
+ * @property {{ jogSpeed: number, accel0: number, turnPenalty180: number }} livePlayerCfg
  * @property {number} seed
  * @property {Array<{ id: string, label: string }>} scenarios
  * @property {number} initialBallScale
  * @property {import('../camera/cameraRig.js').CameraMode} initialCameraMode
+ * @property {import('../camera/cameraRig.js').FollowMode} initialFollowMode
  * @property {import('../render/quality.js').QualityTier} initialQualityTier
+ * @property {KickParams} kickParams
+ * @property {{ autoResetSec: number, timeScale: number }} labOptions
+ * @property {{ infiniteStamina: boolean }} locoOptions
  * @property {(mode: import('../camera/cameraRig.js').CameraMode) => void} onCameraModeChange
+ * @property {(follow: import('../camera/cameraRig.js').FollowMode) => void} onFollowModeChange
  * @property {(enabled: boolean) => void} onCameraDebugDrawChange
  * @property {(tier: import('../render/quality.js').QualityTier) => void} onQualityTierChange
  * @property {(scale: number) => void} onBallScaleChange
  * @property {(scenarioIndex: number) => void} onLoadScenario
- * @property {(action: () => void) => void} onQueueSimAction
+ * @property {(preset: { name: string, speed: number, el: number, az?: number, backspin: number, curve: number, startY?: number, startX?: number, startZ?: number, aimPoint?: 'postLeft' | 'postRight' | 'topCorner' }) => void} onApplyPreset
+ * @property {() => void} onKick
+ * @property {() => void} onResetBall
+ * @property {() => void} onResetScore
+ * @property {(toggles: { trail?: boolean, bounces?: boolean, aim?: boolean, vectors?: boolean }) => void} onLabVisualToggle
+ * @property {(toggles: { course?: boolean, trail?: boolean }) => void} onLocoVisualToggle
+ * @property {(playerIdx: number) => void} onSelectControlledPlayer
+ * @property {(stat: number) => void} onSpeedStatChange
+ * @property {() => void} onResetStamina
+ * @property {(scriptId: number) => string} onRunLocoScript
+ * @property {(mode: 'Characters' | 'Capsules') => void} onViewModeChange
+ * @property {(tau: number) => void} onBlendTauChange
+ * @property {(mult: number) => void} onPitchLeanMultChange
+ * @property {(mult: number) => void} onRollLeanMultChange
+ * @property {(enabled: boolean) => void} onLookAtEnabledChange
+ * @property {(deg: number) => void} onLookAtMaxYawChange
+ * @property {(deg: number) => void} onLookAtMaxPitchChange
+ * @property {(all22: boolean) => void} onAnimateAll22Change
+ * @property {() => string} onMeasureClips
+ * @property {() => void} onApplyMeasuredAnchors
+ * @property {() => void} onCopyMeasuredJson
+ * @property {(show: boolean) => void} onShowFootstepEventsChange
  * @property {(type: 'A' | 'B' | 'none') => void} onPossessionPreset
  * @property {(where: 'ownBox' | 'halfway' | 'oppBox' | 'corner') => void} onTeleportBall
  * @property {() => void} onSaveSnapshot
  * @property {() => void} onLoadSnapshot
- * @property {() => void} onResetDemo
  */
 
 /**
@@ -31,23 +80,48 @@ import { EVENT_TYPES } from '../sim/events.js';
  */
 export function createDebugPanel({
   tuning,
-  liveDemoCfg,
+  livePlayerCfg,
   seed,
   scenarios,
   initialBallScale,
   initialCameraMode,
+  initialFollowMode,
   initialQualityTier,
+  kickParams,
+  labOptions,
+  locoOptions,
   onCameraModeChange,
+  onFollowModeChange,
   onCameraDebugDrawChange,
   onQualityTierChange,
   onBallScaleChange,
   onLoadScenario,
-  onQueueSimAction,
+  onApplyPreset,
+  onKick,
+  onResetBall,
+  onResetScore,
+  onLabVisualToggle,
+  onLocoVisualToggle,
+  onSelectControlledPlayer,
+  onSpeedStatChange,
+  onResetStamina,
+  onRunLocoScript,
+  onViewModeChange,
+  onBlendTauChange,
+  onPitchLeanMultChange,
+  onRollLeanMultChange,
+  onLookAtEnabledChange,
+  onLookAtMaxYawChange,
+  onLookAtMaxPitchChange,
+  onAnimateAll22Change,
+  onMeasureClips,
+  onApplyMeasuredAnchors,
+  onCopyMeasuredJson,
+  onShowFootstepEventsChange,
   onPossessionPreset,
   onTeleportBall,
   onSaveSnapshot,
   onLoadSnapshot,
-  onResetDemo,
 }) {
   const hudEl = document.createElement('div');
   hudEl.id = 'debug-hud';
@@ -67,22 +141,140 @@ export function createDebugPanel({
   hudEl.style.display = tuning.debug.showHud ? 'block' : 'none';
   document.body.appendChild(hudEl);
 
-  const gui = new GUI({ title: 'Phase 1 Debug' });
+  const gui = new GUI({ title: 'Phase 4 — Animation & Lab' });
 
-  const infoFolder = gui.addFolder('Tuning (Read-Only)');
-  const infoState = {
-    loop: `${tuning.loop.physicsHz}Hz phys / ${tuning.loop.logicHz}Hz logic`,
-    pitch: `${tuning.pitch.length}m x ${tuning.pitch.width}m`,
-    seed: String(seed),
+  // Animation folder
+  const animFolder = gui.addFolder('Animation (G: View)');
+  const animGuiState = {
+    viewMode: /** @type {'Characters' | 'Capsules'} */ ('Characters'),
+    blendTau: tuning.anim.blendSmoothTau,
+    pitchLeanMult: 1.0,
+    rollLeanMult: 1.0,
+    lookAtEnabled: true,
+    lookAtMaxYawDeg: tuning.anim.lookAtMaxYawDeg,
+    lookAtMaxPitchDeg: tuning.anim.lookAtMaxPitchDeg,
+    animateAll22: true,
+    showFootsteps: true,
+    measureSummary: '—',
   };
-  infoFolder.add(infoState, 'loop').name('Loop').disable();
-  infoFolder.add(infoState, 'pitch').name('Pitch').disable();
-  infoFolder.add(infoState, 'seed').name('Seed').disable();
+  const cViewMode = animFolder
+    .add(animGuiState, 'viewMode', ['Characters', 'Capsules'])
+    .name('View mode (G)')
+    .onChange((/** @type {'Characters' | 'Capsules'} */ v) => onViewModeChange(v));
+  animFolder
+    .add(animGuiState, 'blendTau', 0.01, 0.25, 0.01)
+    .name('Blend tau (s)')
+    .onChange((/** @type {number} */ v) => onBlendTauChange(v));
+  animFolder
+    .add(animGuiState, 'pitchLeanMult', 0, 2.5, 0.1)
+    .name('Lean pitch mult')
+    .onChange((/** @type {number} */ v) => onPitchLeanMultChange(v));
+  animFolder
+    .add(animGuiState, 'rollLeanMult', 0, 2.5, 0.1)
+    .name('Lean roll mult')
+    .onChange((/** @type {number} */ v) => onRollLeanMultChange(v));
+  animFolder
+    .add(animGuiState, 'lookAtEnabled')
+    .name('Look-at ball')
+    .onChange((/** @type {boolean} */ v) => onLookAtEnabledChange(v));
+  animFolder
+    .add(animGuiState, 'lookAtMaxYawDeg', 10, 60, 1)
+    .name('LookAt max yaw')
+    .onChange((/** @type {number} */ v) => onLookAtMaxYawChange(v));
+  animFolder
+    .add(animGuiState, 'lookAtMaxPitchDeg', 5, 35, 1)
+    .name('LookAt max pitch')
+    .onChange((/** @type {number} */ v) => onLookAtMaxPitchChange(v));
+  animFolder
+    .add(animGuiState, 'animateAll22')
+    .name('Animate all 22')
+    .onChange((/** @type {boolean} */ v) => onAnimateAll22Change(v));
+  animFolder
+    .add(animGuiState, 'showFootsteps')
+    .name('Show footstep events')
+    .onChange((/** @type {boolean} */ v) => onShowFootstepEventsChange(v));
+  const cMeasureSummary = animFolder.add(animGuiState, 'measureSummary').name('Measured').disable();
+  animFolder
+    .add(
+      {
+        fn: () => {
+          animGuiState.measureSummary = onMeasureClips();
+          cMeasureSummary.updateDisplay();
+        },
+      },
+      'fn'
+    )
+    .name('Measure clips');
+  animFolder.add({ fn: () => onApplyMeasuredAnchors() }, 'fn').name('Apply anchors live');
+  animFolder.add({ fn: () => onCopyMeasuredJson() }, 'fn').name('Copy JSON');
+
+  // Locomotion folder
+  const locoFolder = gui.addFolder('Locomotion (WASD / Shift / Z / Q / Tab)');
+  const locoState = {
+    controlledIdx: 9,
+    speedStat: tuning.player.defaultSpeedStat,
+    showCourse: true,
+    showLocoTrail: true,
+    scriptResult: '—',
+  };
+  /** @type {Record<string, number>} */
+  const playerOpts = {};
+  for (let i = 0; i < 22; i++) {
+    playerOpts[`${i < 11 ? 'A' : 'B'} #${i}`] = i;
+  }
+  const cCtrlPlayer = locoFolder
+    .add(locoState, 'controlledIdx', playerOpts)
+    .name('Controlled (Tab)')
+    .onChange((/** @type {number} */ v) => onSelectControlledPlayer(Number(v)));
+  locoFolder
+    .add(locoState, 'speedStat', 0.5, 1.0, 0.05)
+    .name('speedStat')
+    .onChange((/** @type {number} */ v) => onSpeedStatChange(v));
+  locoFolder.add(locoOptions, 'infiniteStamina').name('Infinite stamina');
+  locoFolder.add({ fn: () => onResetStamina() }, 'fn').name('Reset stamina');
+  locoFolder.add(livePlayerCfg, 'jogSpeed', 3.0, 7.0, 0.1).name('jogSpeed');
+  locoFolder.add(livePlayerCfg, 'accel0', 4.0, 14.0, 0.5).name('accel0');
+  locoFolder.add(livePlayerCfg, 'turnPenalty180', 0.2, 0.9, 0.05).name('turnPenalty180');
+  locoFolder
+    .add(locoState, 'showCourse')
+    .name('Show course')
+    .onChange((/** @type {boolean} */ v) => onLocoVisualToggle({ course: v }));
+  locoFolder
+    .add(locoState, 'showLocoTrail')
+    .name('Show loco trail')
+    .onChange((/** @type {boolean} */ v) => onLocoVisualToggle({ trail: v }));
+
+  const scriptsFolder = locoFolder.addFolder('Scripted Tests');
+  const scriptResultCtrl = scriptsFolder.add(locoState, 'scriptResult').name('Result').disable();
+  const scriptNames = [
+    '1. Sprint from rest',
+    '2. Jog from rest',
+    '3. Stop from sprint',
+    '4. 180 reversal',
+    '5. 90 cut',
+    '6. Stamina drain',
+    '7. Jockey strafe',
+  ];
+  for (let i = 0; i < scriptNames.length; i++) {
+    const id = i + 1;
+    scriptsFolder
+      .add(
+        {
+          fn: () => {
+            locoState.scriptResult = onRunLocoScript(id);
+            scriptResultCtrl.updateDisplay();
+          },
+        },
+        'fn'
+      )
+      .name(scriptNames[i]);
+  }
 
   // Camera & Quality
   const camFolder = gui.addFolder('Camera & Quality');
   const camState = {
     mode: initialCameraMode,
+    followMode: initialFollowMode,
     debugDraw: false,
     quality: initialQualityTier,
   };
@@ -92,12 +284,16 @@ export function createDebugPanel({
     .onChange((/** @type {import('../camera/cameraRig.js').CameraMode} */ val) => {
       onCameraModeChange(val);
     });
+  const followModeController = camFolder
+    .add(camState, 'followMode', ['controlled', 'ball'])
+    .name('Follow mode (V)')
+    .onChange((/** @type {import('../camera/cameraRig.js').FollowMode} */ val) => {
+      onFollowModeChange(val);
+    });
   camFolder
     .add(camState, 'debugDraw')
     .name('Camera debug draw')
-    .onChange((/** @type {boolean} */ val) => {
-      onCameraDebugDrawChange(val);
-    });
+    .onChange((/** @type {boolean} */ val) => onCameraDebugDrawChange(val));
   camFolder
     .add(camState, 'quality', ['low', 'medium', 'high'])
     .name('Quality tier')
@@ -105,44 +301,49 @@ export function createDebugPanel({
       onQualityTierChange(val);
     });
 
-  // Temporary ball & possession test aids (removed in Phase 2)
-  const demoFolder = gui.addFolder('Temp Ball & Camera Aids');
-  demoFolder
-    .add(liveDemoCfg, 'mode', ['circle', 'sweep', 'stationary'])
-    .name('Ball mode');
-  demoFolder.add(liveDemoCfg, 'speed', 1, 30, 0.5).name('Circle speed');
-  demoFolder.add(liveDemoCfg, 'sweepSpeed', 5, 45, 1).name('Sweep speed');
-  demoFolder.add(liveDemoCfg, 'radius', 2, 32, 0.5).name('Circle radius');
-  const visualState = { ballScale: initialBallScale };
-  demoFolder
-    .add(visualState, 'ballScale', 1, 4, 0.1)
-    .name('Ball scale')
-    .onChange((/** @type {number} */ val) => {
-      onBallScaleChange(val);
-    });
-  demoFolder
-    .add({ fn: () => onPossessionPreset('A') }, 'fn')
-    .name('Possession: A striker');
-  demoFolder
-    .add({ fn: () => onPossessionPreset('B') }, 'fn')
-    .name('Possession: B striker');
-  demoFolder
-    .add({ fn: () => onPossessionPreset('none') }, 'fn')
-    .name('Possession: none');
-  demoFolder
-    .add({ fn: () => onTeleportBall('ownBox') }, 'fn')
-    .name('Ball -> Own box');
-  demoFolder
-    .add({ fn: () => onTeleportBall('halfway') }, 'fn')
-    .name('Ball -> Halfway');
-  demoFolder
-    .add({ fn: () => onTeleportBall('oppBox') }, 'fn')
-    .name('Ball -> Opposition box');
-  demoFolder
-    .add({ fn: () => onTeleportBall('corner') }, 'fn')
-    .name('Ball -> Near corner flag');
+  // Ball Lab Kick controls (Kick moved from K to B)
+  const kickFolder = gui.addFolder('Ball Lab Kick (B / R)');
+  const cSpeed = kickFolder.add(kickParams, 'speed', 1, 40, 0.5).name('Speed (m/s)');
+  const cEl = kickFolder.add(kickParams, 'elevation', -10, 60, 0.5).name('Elevation (deg)');
+  const cAz = kickFolder.add(kickParams, 'azimuth', -90, 90, 0.5).name('Azimuth (deg)');
+  const cBack = kickFolder.add(kickParams, 'backspin', -80, 80, 1).name('Backspin (rad/s)');
+  const cCurve = kickFolder.add(kickParams, 'curve', -100, 100, 1).name('Curve (rad/s)');
+  kickFolder.add(kickParams, 'team', ['A', 'B']).name('Team');
+  kickFolder.add({ fn: () => onKick() }, 'fn').name('Kick (B)');
+  kickFolder.add({ fn: () => onResetBall() }, 'fn').name('Reset ball (R)');
+  kickFolder.add({ fn: () => onResetScore() }, 'fn').name('Reset score');
+  kickFolder.close();
 
-  // Scenarios
+  /** @type {Array<{ name: string, speed: number, el: number, az?: number, backspin: number, curve: number, startY?: number, startX?: number, startZ?: number, aimPoint?: 'postLeft' | 'postRight' | 'topCorner' }>} */
+  const PRESETS = /** @type {any} */ (ballPresets);
+  const presetsFolder = gui.addFolder('Kick Presets');
+  for (let i = 0; i < PRESETS.length; i++) {
+    const p = PRESETS[i];
+    presetsFolder.add({ fn: () => onApplyPreset(p) }, 'fn').name(p.name);
+  }
+  presetsFolder.close();
+
+  const labFolder = gui.addFolder('Lab Visuals & Timing');
+  const labVis = { trail: true, bounces: true, aim: true, vectors: true, ballScale: initialBallScale };
+  labFolder.add(labOptions, 'timeScale', 0.1, 1.0, 0.05).name('Time scale');
+  labFolder.add(labOptions, 'autoResetSec', 0, 10, 0.5).name('Auto-reset (s)');
+  labFolder.add(labVis, 'ballScale', 1, 4, 0.1).name('Ball scale').onChange((/** @type {number} */ v) => onBallScaleChange(v));
+  labFolder.add(labVis, 'trail').name('Show ball trail').onChange((/** @type {boolean} */ v) => onLabVisualToggle({ trail: v }));
+  labFolder.add(labVis, 'bounces').name('Show bounces').onChange((/** @type {boolean} */ v) => onLabVisualToggle({ bounces: v }));
+  labFolder.add(labVis, 'aim').name('Show aim line').onChange((/** @type {boolean} */ v) => onLabVisualToggle({ aim: v }));
+  labFolder.add(labVis, 'vectors').name('Show vel/spin').onChange((/** @type {boolean} */ v) => onLabVisualToggle({ vectors: v }));
+  labFolder.close();
+
+  const camAidsFolder = gui.addFolder('Camera Test Aids');
+  camAidsFolder.add({ fn: () => onPossessionPreset('A') }, 'fn').name('Possession: A striker');
+  camAidsFolder.add({ fn: () => onPossessionPreset('B') }, 'fn').name('Possession: B striker');
+  camAidsFolder.add({ fn: () => onPossessionPreset('none') }, 'fn').name('Possession: none');
+  camAidsFolder.add({ fn: () => onTeleportBall('ownBox') }, 'fn').name('Ball -> Own box');
+  camAidsFolder.add({ fn: () => onTeleportBall('halfway') }, 'fn').name('Ball -> Halfway');
+  camAidsFolder.add({ fn: () => onTeleportBall('oppBox') }, 'fn').name('Ball -> Opposition box');
+  camAidsFolder.add({ fn: () => onTeleportBall('corner') }, 'fn').name('Ball -> Near corner flag');
+  camAidsFolder.close();
+
   const scenarioFolder = gui.addFolder('Scenarios (1-8 / F1-F8)');
   /** @type {Record<string, number>} */
   const scenarioOptions = {};
@@ -159,45 +360,20 @@ export function createDebugPanel({
     .add(scenarioState, 'selectedIndex', scenarioOptions)
     .name('Scenario');
   scenarioFolder.add(scenarioState, 'load').name('Load');
-
-  // Test events (queued to run at start of next physicsStep)
-  const eventsFolder = gui.addFolder('Emit Test Event');
-  const queueEvent = (/** @type {number} */ type, /** @type {number} */ a) => {
-    onQueueSimAction(() => {
-      // Handled by main.js emit wrapper
-      void type;
-      void a;
-    });
-  };
-  void queueEvent;
-  eventsFolder
-    .add({ fn: () => onEmitEvent(EVENT_TYPES.BALL_KICKED, 18.2) }, 'fn')
-    .name('BALL_KICKED');
-  eventsFolder
-    .add({ fn: () => onEmitEvent(EVENT_TYPES.POST_HIT, 12.5) }, 'fn')
-    .name('POST_HIT');
-  eventsFolder
-    .add({ fn: () => onEmitEvent(EVENT_TYPES.GOAL_SCORED, 1.0) }, 'fn')
-    .name('GOAL_SCORED');
-  eventsFolder
-    .add({ fn: () => onEmitEvent(EVENT_TYPES.WHISTLE, 0.0) }, 'fn')
-    .name('WHISTLE');
+  scenarioFolder.close();
 
   /** @type {Array<{ type: number, a: number }>} */
   const pendingEvents = [];
-  /**
-   * @param {number} type
-   * @param {number} a
-   */
-  function onEmitEvent(type, a) {
-    pendingEvents.push({ type, a });
-  }
+  const eventsFolder = gui.addFolder('Emit Test Event');
+  eventsFolder.add({ fn: () => pendingEvents.push({ type: EVENT_TYPES.BALL_KICKED, a: 18.2 }) }, 'fn').name('BALL_KICKED');
+  eventsFolder.add({ fn: () => pendingEvents.push({ type: EVENT_TYPES.POST_HIT, a: 12.5 }) }, 'fn').name('POST_HIT');
+  eventsFolder.add({ fn: () => pendingEvents.push({ type: EVENT_TYPES.GOAL_SCORED, a: 1.0 }) }, 'fn').name('GOAL_SCORED');
+  eventsFolder.add({ fn: () => pendingEvents.push({ type: EVENT_TYPES.WHISTLE, a: 0.0 }) }, 'fn').name('WHISTLE');
+  eventsFolder.close();
 
-  // Snapshots
-  const snapFolder = gui.addFolder('Snapshots');
+  const snapFolder = gui.addFolder('Snapshots & Tools');
   snapFolder.add({ fn: () => onSaveSnapshot() }, 'fn').name('Save snapshot');
   snapFolder.add({ fn: () => onLoadSnapshot() }, 'fn').name('Load snapshot');
-
   const controlsState = {
     showHud: tuning.debug.showHud,
     blockMainThread2s() {
@@ -205,9 +381,6 @@ export function createDebugPanel({
       while (performance.now() - start < 2000) {
         // Intentional 2000 ms busy-wait to test dt clamping
       }
-    },
-    resetDemo() {
-      onResetDemo();
     },
     copySeedUrl() {
       const url = new URL(window.location.href);
@@ -217,31 +390,52 @@ export function createDebugPanel({
       }
     },
   };
-
-  gui
+  snapFolder
     .add(controlsState, 'showHud')
     .name('Show HUD')
     .onChange((/** @type {boolean} */ val) => {
       hudEl.style.display = val ? 'block' : 'none';
     });
-  gui.add(controlsState, 'blockMainThread2s').name('Block main thread 2 s');
-  gui.add(controlsState, 'resetDemo').name('Reset demo');
-  gui.add(controlsState, 'copySeedUrl').name('Copy seed URL');
+  snapFolder.add(controlsState, 'blockMainThread2s').name('Block main thread 2 s');
+  snapFolder.add(controlsState, 'copySeedUrl').name('Copy seed URL');
+  snapFolder.close();
 
-  /**
-   * @param {number} index
-   */
+  function syncKickDisplays() {
+    cSpeed.updateDisplay();
+    cEl.updateDisplay();
+    cAz.updateDisplay();
+    cBack.updateDisplay();
+    cCurve.updateDisplay();
+  }
+
+  /** @param {number} index */
   function setSelectedScenarioIndex(index) {
     scenarioState.selectedIndex = index;
     scenarioController.updateDisplay();
   }
 
-  /**
-   * @param {import('../camera/cameraRig.js').CameraMode} mode
-   */
+  /** @param {import('../camera/cameraRig.js').CameraMode} mode */
   function setCameraMode(mode) {
     camState.mode = mode;
     camModeController.updateDisplay();
+  }
+
+  /** @param {import('../camera/cameraRig.js').FollowMode} follow */
+  function setFollowMode(follow) {
+    camState.followMode = follow;
+    followModeController.updateDisplay();
+  }
+
+  /** @param {number} idx */
+  function setControlledPlayerIndex(idx) {
+    locoState.controlledIdx = idx;
+    cCtrlPlayer.updateDisplay();
+  }
+
+  /** @param {'Characters' | 'Capsules'} mode */
+  function setViewMode(mode) {
+    animGuiState.viewMode = mode;
+    cViewMode.updateDisplay();
   }
 
   /**
@@ -251,28 +445,62 @@ export function createDebugPanel({
    * @param {boolean} paused
    * @param {import('../sim/state.js').MatchState} state
    * @param {string} snapshotStatus
-   * @param {{ mode: string, D: number, lookAhead: number, trackedX: number, trackedZ: number, focusX: number, focusZ: number, camSpeed: number }} camHud
+   * @param {{ mode: string, followMode: string, D: number, lookAhead: number }} camHud
+   * @param {LabMetrics} metrics
+   * @param {{ wIdle: number, wWalk: number, wJog: number, wSprint: number, leanPitch: number, leanRoll: number }} animStats
+   * @param {{ skateL: number, skateR: number, skatePct: number }} skateStats
+   * @param {number} frameMs
    */
-  function update(fps, stats, paused, state, snapshotStatus, camHud) {
-    if (hudEl.style.display === 'none') {
-      return;
+  function update(
+    fps,
+    stats,
+    paused,
+    state,
+    snapshotStatus,
+    camHud,
+    metrics,
+    animStats,
+    skateStats,
+    frameMs
+  ) {
+    if (hudEl.style.display === 'none') return;
+
+    let ctrlIdx = -1;
+    for (let i = 0; i < state.players.count; i++) {
+      if (state.players.controlledBy[i] === 0) {
+        ctrlIdx = i;
+        break;
+      }
     }
+
+    let playerLine = 'Player: none';
+    if (ctrlIdx >= 0) {
+      const p = state.players;
+      const spd = p.speed[ctrlIdx];
+      const vMax = computeVSprintMax(p.speedStat[ctrlIdx], tuning.player);
+      const stam = p.stamina[ctrlIdx];
+      const sMult = computeStaminaMult(stam, tuning.player);
+      const stName = LOCO_STATE_NAMES[p.locoState[ctrlIdx]] ?? String(p.locoState[ctrlIdx]);
+      const sLen = strideLengthAt(spd, tuning);
+      const cps = cyclesPerSecondAt(spd, tuning);
+      playerLine =
+        `Player #${ctrlIdx} (${p.team[ctrlIdx] === 0 ? 'A' : 'B'}): ${stName} | spd=${spd.toFixed(2)}/${vMax.toFixed(2)} | stam=${(stam * 100).toFixed(0)}% (x${sMult.toFixed(2)})\n` +
+        `Stride: ph=${p.stridePhase[ctrlIdx].toFixed(2)} cps=${cps.toFixed(2)} len=${sLen.toFixed(2)}m | W:[I${animStats.wIdle.toFixed(2)} W${animStats.wWalk.toFixed(2)} J${animStats.wJog.toFixed(2)} S${animStats.wSprint.toFixed(2)}]\n` +
+        `Lean: P=${(animStats.leanPitch * 57.3).toFixed(1)}d R=${(animStats.leanRoll * 57.3).toFixed(1)}d | Skate: L=${skateStats.skateL.toFixed(2)} R=${skateStats.skateR.toFixed(2)} (${skateStats.skatePct.toFixed(1)}%)`;
+    }
+
+    const b = state.ball;
+    const bSpeed = Math.hypot(b.vel[0], b.vel[1], b.vel[2]);
+    const ballStateStr =
+      b.goalLatched === 1 ? 'LATCHED' : b.sleeping === 1 ? 'SLEEP' : b.contact === 1 ? 'ROLL' : 'AIR';
+
     hudEl.textContent =
-      `FPS:                  ${fps.toFixed(1)}\n` +
-      `Physics ticks/sec:    ${stats.physicsTicksPerSec.toFixed(1)}\n` +
-      `Logic ticks/sec:      ${stats.logicTicksPerSec.toFixed(1)}\n` +
-      `physicsTicksTotal:    ${stats.physicsTicksTotal}\n` +
-      `logicTicksTotal:      ${stats.logicTicksTotal}\n` +
-      `Last frame substeps:  ${stats.lastFrameSubsteps}\n` +
-      `Dropped-substep frms: ${stats.droppedSubstepFrames}\n` +
-      `Seed:                 ${seed}\n` +
-      `Paused:               ${paused}\n` +
-      `Phase:                ${state.phase}\n` +
-      `Scenario:             ${state.scenario.id || '(none)'}\n` +
-      `Events dropped:       ${state.events.dropped}\n` +
-      `Snapshot:             ${snapshotStatus}\n` +
-      `Cam: ${camHud.mode} D=${camHud.D.toFixed(1)} LA=${camHud.lookAhead.toFixed(1)} spd=${camHud.camSpeed.toFixed(1)}\n` +
-      `Tracked: (${camHud.trackedX.toFixed(1)}, ${camHud.trackedZ.toFixed(1)}) Focus: (${camHud.focusX.toFixed(1)}, ${camHud.focusZ.toFixed(1)})`;
+      `FPS: ${fps.toFixed(1)} (${frameMs.toFixed(2)}ms) | Phys: ${stats.physicsTicksPerSec.toFixed(1)}/s | Logic: ${stats.logicTicksPerSec.toFixed(1)}/s | Paused: ${paused}\n` +
+      `Tick: ${state.meta.tick} | Phase: ${state.phase} | Score: A ${state.score.A} - ${state.score.B} B | Snap: ${snapshotStatus}\n` +
+      `${playerLine}\n` +
+      `Ball: ${ballStateStr} spd=${bSpeed.toFixed(1)} Fwd=${metrics.forwardDist.toFixed(1)}m | Cam: ${camHud.mode}/${camHud.followMode} D=${camHud.D.toFixed(1)}\n` +
+      `Script: ${locoState.scriptResult}\n` +
+      `Keys: WASD/Arrows Move | Shift Sprint | Z Walk | Q/Hold-U Jockey | Tab Switch | G View | B Kick | R Reset | V Follow | C Cam | P Pause`;
   }
 
   function destroy() {
@@ -282,8 +510,12 @@ export function createDebugPanel({
 
   return {
     update,
+    syncKickDisplays,
     setSelectedScenarioIndex,
     setCameraMode,
+    setFollowMode,
+    setControlledPlayerIndex,
+    setViewMode,
     popPendingEvents: () => pendingEvents.splice(0, pendingEvents.length),
     destroy,
   };

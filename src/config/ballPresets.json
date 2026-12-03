@@ -1,0 +1,18 @@
+[
+  { "name": "Ground pass", "speed": 19.5, "el": 0, "backspin": 0, "curve": 0 },
+  { "name": "Driven pass", "speed": 23, "el": 2, "backspin": 0, "curve": 0 },
+  { "name": "Long ground pass", "speed": 28, "el": 0, "backspin": 0, "curve": 0 },
+  { "name": "Lofted through ball", "speed": 20, "el": 32, "backspin": 25, "curve": 0 },
+  { "name": "Cross", "speed": 22, "el": 27, "backspin": 0, "curve": 40 },
+  { "name": "Normal shot", "speed": 28, "el": 8, "backspin": -15, "curve": 0 },
+  { "name": "Power shot", "speed": 34, "el": 6, "backspin": 0, "curve": 0 },
+  { "name": "Finesse curl", "speed": 22, "el": 11, "backspin": -10, "curve": 70 },
+  { "name": "Dip shot", "speed": 28, "el": 8, "backspin": -55, "curve": 0 },
+  { "name": "Chip", "speed": 14, "el": 45, "backspin": 30, "curve": 0 },
+  { "name": "Backspin chip", "speed": 25, "el": 38, "backspin": 60, "curve": 0 },
+  { "name": "Topspin bounce", "speed": 22, "el": 14, "backspin": -50, "curve": 0 },
+  { "name": "Skim shot", "speed": 25, "el": -8, "backspin": 0, "curve": 0, "startY": 0.5 },
+  { "name": "Post test left", "speed": 34, "el": 0, "backspin": 0, "curve": 0, "aimPoint": "postLeft" },
+  { "name": "Post test right", "speed": 34, "el": 0, "backspin": 0, "curve": 0, "aimPoint": "postRight" },
+  { "name": "Top corner", "speed": 30, "el": 0, "backspin": 0, "curve": 0, "aimPoint": "topCorner" }
+]

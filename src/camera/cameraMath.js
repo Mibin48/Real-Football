@@ -78,23 +78,35 @@ export function stepSpringVec3(sx, sy, sz, tx, ty, tz, omegaX, omegaYZ, dt, maxS
 }
 
 /**
- * Compute weighted camera focus point (y = 0) from ball, possessor, and local outfield centroid.
- * Zero allocations; writes into `out`.
- * @param {{ x: number, y?: number, z: number }} ballPos
+ * Compute weighted camera focus point (y = 0) from anchor (ball or controlled player),
+ * possessor, and local outfield centroid. Zero allocations; writes into `out`.
+ * @param {{ x: number, y?: number, z: number }} anchorPos
  * @param {{ count: number, pos: Float64Array }} players
  * @param {number} lastTouchPlayer
  * @param {import('../sim/PitchGeometry.js').PitchGeometry} _geometry
  * @param {{ centroidRadius: number }} cameraCfg
  * @param {Vec3} out
+ * @param {'ball' | 'controlled'} [followMode='ball']
  * @returns {Vec3}
  */
-export function computeFocus(ballPos, players, lastTouchPlayer, _geometry, cameraCfg, out) {
-  let possX = ballPos.x;
-  let possZ = ballPos.z;
+export function computeFocus(
+  anchorPos,
+  players,
+  lastTouchPlayer,
+  _geometry,
+  cameraCfg,
+  out,
+  followMode = 'ball'
+) {
+  let possX = anchorPos.x;
+  let possZ = anchorPos.z;
   if (lastTouchPlayer >= 0 && lastTouchPlayer < players.count) {
     const pBase = lastTouchPlayer * 3;
     possX = players.pos[pBase];
     possZ = players.pos[pBase + 2];
+  } else if (followMode === 'controlled') {
+    possX = anchorPos.x;
+    possZ = anchorPos.z;
   }
 
   let sumX = 0;
@@ -109,8 +121,8 @@ export function computeFocus(ballPos, players, lastTouchPlayer, _geometry, camer
     const base = i * 3;
     const px = players.pos[base];
     const pz = players.pos[base + 2];
-    const dx = px - ballPos.x;
-    const dz = pz - ballPos.z;
+    const dx = px - anchorPos.x;
+    const dz = pz - anchorPos.z;
     if (dx * dx + dz * dz <= rLimitSq) {
       sumX += px;
       sumZ += pz;
@@ -118,12 +130,12 @@ export function computeFocus(ballPos, players, lastTouchPlayer, _geometry, camer
     }
   }
 
-  const centX = qualCount > 0 ? sumX / qualCount : ballPos.x;
-  const centZ = qualCount > 0 ? sumZ / qualCount : ballPos.z;
+  const centX = qualCount > 0 ? sumX / qualCount : anchorPos.x;
+  const centZ = qualCount > 0 ? sumZ / qualCount : anchorPos.z;
 
-  out.x = 0.65 * ballPos.x + 0.20 * possX + 0.15 * centX;
+  out.x = 0.65 * anchorPos.x + 0.20 * possX + 0.15 * centX;
   out.y = 0;
-  out.z = 0.65 * ballPos.z + 0.20 * possZ + 0.15 * centZ;
+  out.z = 0.65 * anchorPos.z + 0.20 * possZ + 0.15 * centZ;
   return out;
 }
 

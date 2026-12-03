@@ -47,7 +47,9 @@ describe('matchState', () => {
       expect(Math.abs(x)).toBeLessThanOrEqual(pitch.halfLength);
       expect(Math.abs(z)).toBeLessThanOrEqual(pitch.halfWidth);
       expect(state.players.stamina[i]).toBe(1.0);
-      expect(state.players.controlledBy[i]).toBe(-1);
+      const expectedSlot =
+        state.players.team[i] === 0 && state.players.role[i] === ROLES.ST && i === 9 ? 0 : -1;
+      expect(state.players.controlledBy[i]).toBe(expectedSlot);
     }
   });
 
@@ -57,8 +59,8 @@ describe('matchState', () => {
     const s2 = createMatchState(12345, tuning, pitch);
 
     for (let i = 0; i < 10_000; i++) {
-      physicsStep(s1, dt, tuning);
-      physicsStep(s2, dt, tuning);
+      physicsStep(s1, dt, tuning, pitch);
+      physicsStep(s2, dt, tuning, pitch);
     }
 
     expect(stateEquals(s1, s2)).toBe(true);

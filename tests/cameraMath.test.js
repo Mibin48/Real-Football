@@ -95,6 +95,11 @@ describe('cameraMath', () => {
     expect(out.x).toBeCloseTo(2.0, 6);
     expect(out.y).toBe(0);
     expect(out.z).toBeCloseTo(0, 6);
+
+    // Controlled followMode uses anchorPos when lastTouchPlayer < 0
+    computeFocus({ x: 15, z: -4 }, players, -1, pitch, camCfg, out, 'controlled');
+    expect(out.x).toBeGreaterThan(0);
+    expect(out.z).toBeCloseTo(-4 * 0.85, 5);
   });
 
   it('computeLookAhead handles possession, thirds, max clamp, and smooth sign blend', () => {

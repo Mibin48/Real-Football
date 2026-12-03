@@ -4,7 +4,8 @@ import { drainEvents, EVENT_NAMES } from '../sim/events.js';
 const MAX_LOG_LINES = 8;
 
 /**
- * Create a top-right monospace overlay that drains sim events once per render frame.
+ * Create a top-right monospace overlay that drains sim events once per render frame
+ * and optionally fans each slot out to a secondary consumer (e.g., ballLabView).
  */
 export function createEventLog() {
   const el = document.createElement('div');
@@ -29,11 +30,20 @@ export function createEventLog() {
   /** @type {string[]} */
   const lines = [];
   let dirty = false;
+  /** @type {((slot: import('../sim/events.js').SimEventSlot) => void) | null} */
+  let fanoutHandler = null;
+  let showFootsteps = true;
 
   /**
    * @param {import('../sim/events.js').SimEventSlot} slot
    */
   function onEvent(slot) {
+    if (fanoutHandler) {
+      fanoutHandler(slot);
+    }
+    if (!showFootsteps && slot.type === 10) {
+      return;
+    }
     const name = EVENT_NAMES[slot.type] ?? `UNKNOWN(${slot.type})`;
     const line = `[tick ${slot.tick}] ${name} a=${slot.a.toFixed(2)}`;
     if (lines.length >= MAX_LOG_LINES) {
@@ -44,12 +54,15 @@ export function createEventLog() {
   }
 
   /**
-   * Drain active events from `state` and refresh overlay if any arrived.
+   * Drain active events from `state` once and refresh overlay if any arrived.
    * @param {import('../sim/state.js').MatchState} state
+   * @param {(slot: import('../sim/events.js').SimEventSlot) => void} [fanout]
    */
-  function update(state) {
+  function update(state, fanout) {
+    fanoutHandler = fanout ?? null;
     dirty = false;
     drainEvents(state, onEvent);
+    fanoutHandler = null;
     if (dirty) {
       el.textContent = `Events (last ${MAX_LOG_LINES}):\n${lines.join('\n')}`;
     }
@@ -67,6 +80,9 @@ export function createEventLog() {
   return {
     update,
     clear,
+    setShowFootsteps(/** @type {boolean} */ v) {
+      showFootsteps = v;
+    },
     destroy,
   };
 }

@@ -2,22 +2,46 @@
 import { loadTuning } from './config/loadTuning.js';
 import { createLoop } from './core/loop.js';
 import { createPitchGeometry } from './sim/PitchGeometry.js';
-import { createMatchState, ROLES, syncPrevTransforms } from './sim/state.js';
+import {
+  createMatchState,
+  ROLES,
+  resetBall,
+  clearInputs,
+  syncPrevTransforms,
+} from './sim/state.js';
 import { physicsStep, logicStep } from './sim/step.js';
-import { emit } from './sim/events.js';
+import { applyKick } from './sim/ballActions.js';
+import { emit, EVENT_TYPES } from './sim/events.js';
 import { serializeState, deserializeState } from './sim/serialize.js';
 import { SCENARIOS } from './sim/scenarios.js';
+import { createDeviceInput } from './input/devices.js';
 import { createGameScene } from './render/scene.js';
 import { buildPitchView } from './render/pitchView.js';
 import { buildStadiumView } from './render/stadiumView.js';
+import { rebuildStrideTable } from './sim/locomotion.js';
 import { createPlayersView } from './render/playersView.js';
+import { createCharacterView } from './render/characterView.js';
+import { createBallView } from './render/ballView.js';
+import { createBallLabView } from './render/ballLabView.js';
+import { createLocoLabView } from './render/locoLabView.js';
 import { createEventLog } from './render/eventLog.js';
 import { createQualityManager } from './render/quality.js';
 import { createCameraRig } from './camera/cameraRig.js';
+import { createSkateMeter } from './tools/skateMeter.js';
+import { runClipMeasureTool } from './tools/clipMeasureTool.js';
 import { createDebugPanel } from './tools/debugPanel.js';
+import {
+  runSprintFromRest,
+  runJogFromRest,
+  runStopFromSprint,
+  runReversal180,
+  runCut90,
+  runStaminaDrain,
+  runJockeyStrafe,
+  sampleLiveScript,
+} from './tools/locoScripts.js';
 
 /**
- * Parse ?seed=<int> from window.location.search, falling back to defaultSeed.
  * @param {number} defaultSeed
  * @returns {number}
  */
@@ -34,7 +58,6 @@ function resolveSeed(defaultSeed) {
 }
 
 /**
- * Find first player index on team (`0` or `1`) matching role.
  * @param {import('./sim/state.js').MatchState} state
  * @param {number} teamId
  * @param {number} roleId
@@ -49,19 +72,26 @@ function findPlayerByRole(state, teamId, roleId) {
   return -1;
 }
 
+/**
+ * @param {import('./sim/state.js').MatchState} state
+ * @returns {number}
+ */
+function findControlledIndex(state) {
+  for (let i = 0; i < state.players.count; i++) {
+    if (state.players.controlledBy[i] === 0) return i;
+  }
+  return -1;
+}
+
 const tuning = loadTuning();
 const seed = resolveSeed(tuning.rng.defaultSeed);
 const pitchGeo = createPitchGeometry(tuning.pitch);
 
-// Mutable live copy for temporary demo tuning sliders in lil-gui (loadTuning output stays deep-frozen)
+// Mutable live copy for lab sliders (loadTuning output stays deep-frozen)
 const liveSimTuning = {
   ...tuning,
-  demo: {
-    mode: tuning.demo.mode,
-    speed: tuning.demo.speed,
-    sweepSpeed: tuning.demo.sweepSpeed,
-    radius: tuning.demo.radius,
-    visualRadius: tuning.demo.visualRadius,
+  player: {
+    ...tuning.player,
   },
 };
 
@@ -73,24 +103,166 @@ const pausedOverlay = /** @type {HTMLDivElement} */ (document.getElementById('pa
 const gameScene = createGameScene(canvas);
 buildPitchView(gameScene.scene, pitchGeo);
 const stadiumView = buildStadiumView(gameScene.scene, pitchGeo);
-const playersView = createPlayersView(gameScene.scene, tuning, matchState);
+const playersView = createPlayersView(gameScene.scene, matchState);
+const ballView = createBallView(gameScene.scene, tuning);
+const ballLabView = createBallLabView(gameScene.scene, tuning);
+const locoLabView = createLocoLabView(gameScene.scene, tuning);
 const eventLog = createEventLog();
 
 const qualityManager = createQualityManager({
   engine: gameScene.engine,
   dirLight: gameScene.dirLight,
   tuning,
-  shadowCasters: playersView.getShadowCasters(),
+  shadowCasters: [...playersView.getShadowCasters(), ballView.getMesh()],
   stadiumView,
 });
 
 const cameraRig = createCameraRig(gameScene.scene, canvas, tuning, pitchGeo, matchState);
+const deviceInput = createDeviceInput(tuning.input);
+const skateMeter = createSkateMeter();
+
+/** @type {Awaited<ReturnType<typeof createCharacterView>> | null} */
+let characterView = null;
+/** @type {'Characters' | 'Capsules'} */
+let viewMode = 'Characters';
+/** @type {ReturnType<typeof runClipMeasureTool> | null} */
+let lastMeasuredReport = null;
+
+const defaultAnimStats = { wIdle: 1, wWalk: 0, wJog: 0, wSprint: 0, leanPitch: 0, leanRoll: 0 };
+
+createCharacterView(gameScene.scene, tuning, matchState)
+  .then((cv) => {
+    characterView = cv;
+    playersView.setCapsulesVisible(viewMode !== 'Characters');
+    cv.setVisible(viewMode === 'Characters');
+  })
+  .catch((err) => {
+    console.warn('Character load failed, falling back to capsules:', err);
+    viewMode = 'Capsules';
+    playersView.setCapsulesVisible(true);
+    debugPanel.setViewMode('Capsules');
+  });
+
+/** @type {import('./tools/debugPanel.js').KickParams} */
+const kickParams = {
+  speed: 22,
+  elevation: 11,
+  azimuth: 0,
+  backspin: -10,
+  curve: 70,
+  team: 'A',
+};
+
+const labOptions = {
+  autoResetSec: 3,
+  timeScale: 1.0,
+};
+
+const locoOptions = {
+  infiniteStamina: false,
+};
+
+const labMetrics = {
+  active: false,
+  startTime: 0,
+  startX: 0,
+  startZ: 0,
+  aimDirX: 1,
+  aimDirZ: 0,
+  flightTime: 0,
+  forwardDist: 0,
+  maxHeight: 0,
+  /** @type {number | null} */
+  timeAt30m: null,
+  /** @type {number | null} */
+  devAt30m: null,
+  sleepTimer: 0,
+};
 
 /** @type {Array<() => void>} */
 const queuedSimActions = [];
 /** @type {string | null} */
 let savedSnapshotJson = null;
 let snapshotStatus = 'none';
+let latestSample = deviceInput.sample(0, 0);
+let isFirstSubstepOfFrame = true;
+/** @type {{ id: number, elapsed: number } | null} */
+let activeLiveScript = null;
+
+/** @param {number} azDeg */
+function beginKickMeasurement(azDeg) {
+  const azRad = (azDeg * Math.PI) / 180;
+  labMetrics.active = true;
+  labMetrics.startTime = matchState.meta.simTime;
+  labMetrics.startX = matchState.ball.pos[0];
+  labMetrics.startZ = matchState.ball.pos[2];
+  labMetrics.aimDirX = Math.cos(azRad);
+  labMetrics.aimDirZ = Math.sin(azRad);
+  labMetrics.flightTime = 0;
+  labMetrics.forwardDist = 0;
+  labMetrics.maxHeight = matchState.ball.pos[1];
+  labMetrics.timeAt30m = null;
+  labMetrics.devAt30m = null;
+  labMetrics.sleepTimer = 0;
+}
+
+function queueCurrentKick() {
+  const teamId = kickParams.team === 'A' ? 0 : 1;
+  const playerIdx = findPlayerByRole(matchState, teamId, ROLES.ST);
+  const { speed, elevation, azimuth, backspin, curve } = kickParams;
+  queuedSimActions.push(() => {
+    beginKickMeasurement(azimuth);
+    applyKick(matchState, speed, elevation, azimuth, backspin, curve, teamId, playerIdx, tuning);
+  });
+}
+
+function queueResetBall() {
+  queuedSimActions.push(() => {
+    resetBall(matchState, tuning, 0, 0);
+    matchState.phase = 'KICKOFF';
+    labMetrics.active = false;
+    labMetrics.flightTime = 0;
+    labMetrics.forwardDist = 0;
+    labMetrics.maxHeight = tuning.ball.radius;
+    labMetrics.timeAt30m = null;
+    labMetrics.devAt30m = null;
+    labMetrics.sleepTimer = 0;
+    ballLabView.clearTrailAndBounces();
+  });
+}
+
+/**
+ * Switch slot-0 controlled player to `newIdx`, zeroing old slot inputs and emitting PLAYER_SWITCHED.
+ * @param {number} newIdx
+ */
+function switchControlledPlayer(newIdx) {
+  queuedSimActions.push(() => {
+    const oldIdx = findControlledIndex(matchState);
+    if (oldIdx >= 0) {
+      matchState.players.controlledBy[oldIdx] = -1;
+    }
+    clearInputs(matchState);
+    matchState.players.controlledBy[newIdx] = 0;
+    emit(matchState, EVENT_TYPES.PLAYER_SWITCHED, 0, 0, 0, 0, oldIdx, newIdx);
+    locoLabView.clearTrail();
+    debugPanel.setControlledPlayerIndex(newIdx);
+  });
+}
+
+/**
+ * Cycle controlled player through outfield players on `teamId` (0 = A, 1 = B).
+ * @param {0 | 1} teamId
+ */
+function cycleControlledPlayer(teamId) {
+  const curIdx = findControlledIndex(matchState);
+  const start = teamId === 0 ? 1 : 12; // exclude GKs 0 and 11
+  const end = teamId === 0 ? 10 : 21;
+  let nextIdx = start;
+  if (curIdx >= start && curIdx < end) {
+    nextIdx = curIdx + 1;
+  }
+  switchControlledPlayer(nextIdx);
+}
 
 const loop = createLoop({
   physicsHz: tuning.loop.physicsHz,
@@ -106,59 +278,344 @@ const loop = createLoop({
       const fn = queuedSimActions.shift();
       if (fn) fn();
     }
-    physicsStep(matchState, dt, liveSimTuning);
+
+    // Feed normalized world-space input into slot 0 (or live scripted test if active)
+    const inp = matchState.inputs;
+    const manualActive =
+      Math.hypot(latestSample.worldX, latestSample.worldZ) >= tuning.player.inputDeadzone ||
+      latestSample.jockey === 1;
+    if (manualActive) {
+      activeLiveScript = null;
+    }
+
+    const ctrlIdx = findControlledIndex(matchState);
+    if (activeLiveScript && ctrlIdx >= 0) {
+      const keepGoing = sampleLiveScript(
+        activeLiveScript.id,
+        activeLiveScript.elapsed,
+        matchState,
+        ctrlIdx
+      );
+      activeLiveScript.elapsed += dt;
+      if (!keepGoing) {
+        activeLiveScript = null;
+      }
+    } else {
+      inp.moveX[0] = latestSample.worldX;
+      inp.moveY[0] = latestSample.worldZ;
+      inp.sprint[0] = latestSample.sprint;
+      inp.jockey[0] = latestSample.jockey;
+      inp.held[0] = latestSample.held;
+      if (isFirstSubstepOfFrame) {
+        inp.pressed[0] = deviceInput.consume();
+        isFirstSubstepOfFrame = false;
+      } else {
+        inp.pressed[0] = 0;
+      }
+      if (inp.jockey[0] === 1) {
+        inp.jockeyTargetX[0] = matchState.ball.pos[0];
+        inp.jockeyTargetZ[0] = matchState.ball.pos[2];
+        inp.jockeyHasTarget[0] = 1;
+      } else {
+        inp.jockeyHasTarget[0] = 0;
+      }
+    }
+
+    if (locoOptions.infiniteStamina) {
+      if (ctrlIdx >= 0) {
+        matchState.players.stamina[ctrlIdx] = 1.0;
+      }
+    }
+
+    physicsStep(matchState, dt, liveSimTuning, pitchGeo);
+
+    const b = matchState.ball;
+    if (labMetrics.active) {
+      if (b.sleeping === 0) {
+        labMetrics.flightTime = matchState.meta.simTime - labMetrics.startTime;
+      }
+      const dx = b.pos[0] - labMetrics.startX;
+      const dz = b.pos[2] - labMetrics.startZ;
+      const fwd = dx * labMetrics.aimDirX + dz * labMetrics.aimDirZ;
+      labMetrics.forwardDist = fwd;
+      if (b.pos[1] > labMetrics.maxHeight) {
+        labMetrics.maxHeight = b.pos[1];
+      }
+      if (labMetrics.timeAt30m === null && fwd >= 30) {
+        labMetrics.timeAt30m = labMetrics.flightTime;
+        labMetrics.devAt30m = -dx * labMetrics.aimDirZ + dz * labMetrics.aimDirX;
+      }
+      if (b.sleeping === 1 && labOptions.autoResetSec > 0) {
+        labMetrics.sleepTimer += dt;
+        if (labMetrics.sleepTimer >= labOptions.autoResetSec) {
+          resetBall(matchState, tuning, 0, 0);
+          matchState.phase = 'KICKOFF';
+          labMetrics.active = false;
+          labMetrics.sleepTimer = 0;
+        }
+      }
+    }
   },
   onLogicStep(dt) {
     logicStep(matchState, dt);
   },
   onRender(alpha) {
-    const rawDt = gameScene.engine.getDeltaTime() / 1000;
+    const rawDt = (gameScene.engine.getDeltaTime() / 1000) * labOptions.timeScale;
+    const frameMs = gameScene.engine.getDeltaTime();
     playersView.update(matchState, alpha);
+    if (characterView) {
+      characterView.update(matchState, alpha, rawDt, loop.isPaused());
+      const ctrlIdx = findControlledIndex(matchState);
+      if (ctrlIdx >= 0 && !loop.isPaused()) {
+        skateMeter.update(
+          ctrlIdx,
+          matchState.players.speed[ctrlIdx],
+          rawDt,
+          characterView.getFootWorldPositions,
+          characterView.getStandingFootRestHeight()
+        );
+      }
+    }
+    const ctrlIdxHud = findControlledIndex(matchState);
+    const ctrlSpd = ctrlIdxHud >= 0 ? matchState.players.speed[ctrlIdxHud] : 0;
+    const animStats = characterView ? characterView.getAnimController().getHudStats() : defaultAnimStats;
+    const skateStats = skateMeter.getStats(ctrlSpd);
+
+    ballView.update(matchState, alpha);
+    eventLog.update(matchState, ballLabView.onSimEvent);
+    ballLabView.update(matchState, kickParams.azimuth, alpha);
+    locoLabView.update(matchState, alpha);
     cameraRig.update(matchState, alpha, rawDt, loop.isPaused());
-    eventLog.update(matchState);
     debugPanel.update(
       gameScene.engine.getFps(),
       loop.stats,
       loop.isPaused(),
       matchState,
       snapshotStatus,
-      cameraRig.getHudStats()
+      cameraRig.getHudStats(),
+      labMetrics,
+      animStats,
+      skateStats,
+      frameMs
     );
     gameScene.scene.render();
   },
 });
 
-/**
- * Load a scenario by index, reset loop accumulator, and snap camera immediately.
- * @param {number} index
- */
+/** @param {number} index */
 function loadScenarioByIndex(index) {
   const scenario = SCENARIOS[index];
-  if (!scenario) {
-    return;
-  }
+  if (!scenario) return;
   scenario.apply(matchState, pitchGeo, tuning);
   loop.resetAccumulator();
+  labMetrics.active = false;
+  ballLabView.clearTrailAndBounces();
+  locoLabView.clearTrail();
   debugPanel.setSelectedScenarioIndex(index);
   playersView.update(matchState, 0);
+  ballView.update(matchState, 0);
   cameraRig.snapToState(matchState, 0);
-  eventLog.update(matchState);
+  eventLog.update(matchState, ballLabView.onSimEvent);
 }
 
 const debugPanel = createDebugPanel({
   tuning,
-  liveDemoCfg: liveSimTuning.demo,
+  livePlayerCfg: liveSimTuning.player,
   seed,
   scenarios: SCENARIOS,
-  initialBallScale: playersView.getBallScale(),
+  initialBallScale: ballView.getBallScale(),
   initialCameraMode: cameraRig.getMode(),
+  initialFollowMode: cameraRig.getFollowMode(),
   initialQualityTier: qualityManager.getTier(),
+  kickParams,
+  labOptions,
+  locoOptions,
   onCameraModeChange: (mode) => cameraRig.setMode(mode),
+  onFollowModeChange: (follow) => cameraRig.setFollowMode(follow),
   onCameraDebugDrawChange: (enabled) => cameraRig.setDebugDraw(enabled),
   onQualityTierChange: (tier) => qualityManager.applyTier(tier),
-  onBallScaleChange: (scale) => playersView.setBallScale(scale),
+  onBallScaleChange: (scale) => ballView.setBallScale(scale),
   onLoadScenario: loadScenarioByIndex,
-  onQueueSimAction: (fn) => queuedSimActions.push(fn),
+  onApplyPreset: (preset) => {
+    queuedSimActions.push(() => {
+      const startX =
+        preset.startX ??
+        (preset.aimPoint
+          ? pitchGeo.halfLength - (preset.aimPoint === 'topCorner' ? 22 : 20)
+          : 0);
+      const startZ = preset.startZ ?? 0;
+      resetBall(matchState, tuning, startX, startZ);
+      if (preset.startY !== undefined) {
+        matchState.ball.pos[1] = preset.startY;
+        matchState.ball.prevPos[1] = preset.startY;
+      }
+      let el = preset.el;
+      let az = preset.az ?? 0;
+      if (preset.aimPoint) {
+        const goalX = pitchGeo.getGoalCenter('B').x;
+        let targetZ = 0;
+        let targetY = tuning.ball.radius;
+        if (preset.aimPoint === 'postLeft') {
+          targetZ = -pitchGeo.halfGoalWidth;
+          targetY = pitchGeo.goalHeight * 0.5;
+        } else if (preset.aimPoint === 'postRight') {
+          targetZ = pitchGeo.halfGoalWidth;
+          targetY = pitchGeo.goalHeight * 0.5;
+        } else if (preset.aimPoint === 'topCorner') {
+          targetZ = pitchGeo.halfGoalWidth - 0.35;
+          targetY = pitchGeo.goalHeight - 0.35;
+        }
+        const dx = goalX - startX;
+        const dy = targetY - matchState.ball.pos[1];
+        const dz = targetZ - startZ;
+        az = (Math.atan2(dz, dx) * 180) / Math.PI;
+        el = (Math.atan2(dy, Math.hypot(dx, dz)) * 180) / Math.PI;
+      }
+      kickParams.speed = preset.speed;
+      kickParams.elevation = el;
+      kickParams.azimuth = az;
+      kickParams.backspin = preset.backspin;
+      kickParams.curve = preset.curve;
+      debugPanel.syncKickDisplays();
+      const teamId = kickParams.team === 'A' ? 0 : 1;
+      const playerIdx = findPlayerByRole(matchState, teamId, ROLES.ST);
+      beginKickMeasurement(az);
+      applyKick(matchState, preset.speed, el, az, preset.backspin, preset.curve, teamId, playerIdx, tuning);
+      cameraRig.snapToState(matchState, 0);
+    });
+  },
+  onKick: queueCurrentKick,
+  onResetBall: queueResetBall,
+  onResetScore: () => {
+    queuedSimActions.push(() => {
+      matchState.score.A = 0;
+      matchState.score.B = 0;
+    });
+  },
+  onLabVisualToggle: (toggles) => {
+    if (toggles.trail !== undefined) ballLabView.setShowTrail(toggles.trail);
+    if (toggles.bounces !== undefined) ballLabView.setShowBounces(toggles.bounces);
+    if (toggles.aim !== undefined) ballLabView.setShowAim(toggles.aim);
+    if (toggles.vectors !== undefined) ballLabView.setShowVectors(toggles.vectors);
+  },
+  onLocoVisualToggle: (toggles) => {
+    if (toggles.course !== undefined) locoLabView.setShowCourse(toggles.course);
+    if (toggles.trail !== undefined) locoLabView.setShowTrail(toggles.trail);
+  },
+  onSelectControlledPlayer: switchControlledPlayer,
+  onSpeedStatChange: (stat) => {
+    queuedSimActions.push(() => {
+      const idx = findControlledIndex(matchState);
+      if (idx >= 0) matchState.players.speedStat[idx] = stat;
+    });
+  },
+  onResetStamina: () => {
+    queuedSimActions.push(() => {
+      const idx = findControlledIndex(matchState);
+      if (idx >= 0) matchState.players.stamina[idx] = 1.0;
+    });
+  },
+  onViewModeChange: (mode) => {
+    viewMode = mode;
+    const useChars = mode === 'Characters' && characterView !== null;
+    playersView.setCapsulesVisible(!useChars);
+    if (characterView) characterView.setVisible(useChars);
+  },
+  onBlendTauChange: (tau) => {
+    if (characterView) characterView.getAnimController().setBlendTau(tau);
+  },
+  onPitchLeanMultChange: (mult) => {
+    if (characterView) characterView.getAnimController().setPitchMult(mult);
+  },
+  onRollLeanMultChange: (mult) => {
+    if (characterView) characterView.getAnimController().setRollMult(mult);
+  },
+  onLookAtEnabledChange: (en) => {
+    if (characterView) characterView.getAnimController().setLookAtEnabled(en);
+  },
+  onLookAtMaxYawChange: (deg) => {
+    if (characterView) characterView.getAnimController().setLookAtMaxYawDeg(deg);
+  },
+  onLookAtMaxPitchChange: (deg) => {
+    if (characterView) characterView.getAnimController().setLookAtMaxPitchDeg(deg);
+  },
+  onAnimateAll22Change: (all22) => {
+    if (characterView) characterView.getAnimController().setAnimateAll22(all22);
+  },
+  onShowFootstepEventsChange: (show) => {
+    eventLog.setShowFootsteps(show);
+  },
+  onMeasureClips: () => {
+    if (!characterView) return 'No character loaded';
+    const { container, charCfg } = characterView.getMeasureContext();
+    lastMeasuredReport = runClipMeasureTool(gameScene.scene, container, charCfg, liveSimTuning);
+    console.log('Measured Clips JSON:', JSON.stringify(lastMeasuredReport, null, 2));
+    return `W=${lastMeasuredReport.clips.walk?.nominalSpeed ?? '?'} J=${lastMeasuredReport.clips.jog?.nominalSpeed ?? '?'} S=${lastMeasuredReport.clips.sprint?.nominalSpeed ?? '?'}`;
+  },
+  onApplyMeasuredAnchors: () => {
+    if (!lastMeasuredReport) return;
+    liveSimTuning.player.strideAnchors = lastMeasuredReport.strideAnchors;
+    liveSimTuning.player.jockeyStrideForward = lastMeasuredReport.jockeyStrides.jockeyStrideForward;
+    liveSimTuning.player.jockeyStrideLateral = lastMeasuredReport.jockeyStrides.jockeyStrideLateral;
+    liveSimTuning.player.jockeyStrideBackward = lastMeasuredReport.jockeyStrides.jockeyStrideBackward;
+    rebuildStrideTable(liveSimTuning);
+  },
+  onCopyMeasuredJson: () => {
+    if (!lastMeasuredReport) return;
+    const text = JSON.stringify(lastMeasuredReport, null, 2);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
+  },
+  onRunLocoScript: (scriptId) => {
+    // Queue live replay on the locomotion course starting at (0, 0) facing +X
+    queuedSimActions.push(() => {
+      const ctrlIdx = findControlledIndex(matchState);
+      if (ctrlIdx >= 0) {
+        matchState.players.pos[ctrlIdx * 3] = 0;
+        matchState.players.pos[ctrlIdx * 3 + 1] = 0;
+        matchState.players.pos[ctrlIdx * 3 + 2] = 0;
+        matchState.players.vel[ctrlIdx * 3] = 0;
+        matchState.players.vel[ctrlIdx * 3 + 2] = 0;
+        matchState.players.speed[ctrlIdx] = 0;
+        matchState.players.rotY[ctrlIdx] = Math.PI / 2;
+        matchState.players.heading[ctrlIdx] = Math.PI / 2;
+        matchState.players.turnTimer[ctrlIdx] = 0;
+        matchState.players.stamina[ctrlIdx] = 1.0;
+        syncPrevTransforms(matchState);
+        locoLabView.clearTrail();
+        cameraRig.snapToState(matchState, 0);
+      }
+      activeLiveScript = { id: scriptId, elapsed: 0 };
+    });
+
+    if (scriptId === 1) {
+      const r = runSprintFromRest(liveSimTuning, pitchGeo);
+      return `Sprint: 5.15@${r.timeTo515.toFixed(2)}s 90%@${r.timeTo90Pct.toFixed(2)}s top=${r.topSpeed.toFixed(2)}`;
+    }
+    if (scriptId === 2) {
+      const r = runJogFromRest(liveSimTuning, pitchGeo);
+      return `Jog: 99%@${r.timeTo99Pct.toFixed(2)}s spd=${r.finalSpeed.toFixed(2)}`;
+    }
+    if (scriptId === 3) {
+      const r = runStopFromSprint(liveSimTuning, pitchGeo);
+      return `Stop: ${r.stopTime.toFixed(2)}s`;
+    }
+    if (scriptId === 4) {
+      const r = runReversal180(liveSimTuning, pitchGeo);
+      return `180 rev: min=${r.minSpeed.toFixed(2)} h15@${r.timeWithin15Deg.toFixed(2)}s 5m/s@${r.timeBackTo5.toFixed(2)}s`;
+    }
+    if (scriptId === 5) {
+      const r = runCut90(liveSimTuning, pitchGeo);
+      return `90 cut: ${r.minSpeed.toFixed(2)}/${r.entrySpeed.toFixed(2)} (${(r.ratio * 100).toFixed(0)}%)`;
+    }
+    if (scriptId === 6) {
+      const r = runStaminaDrain(liveSimTuning, pitchGeo);
+      return `Drain: ${r.drainSeconds.toFixed(2)}s`;
+    }
+    const r = runJockeyStrafe(liveSimTuning, pitchGeo);
+    return `Jockey: F=${r.forwardSpeed.toFixed(2)} L=${r.lateralSpeed.toFixed(2)} B=${r.backwardSpeed.toFixed(2)}`;
+  },
   onPossessionPreset: (who) => {
     queuedSimActions.push(() => {
       if (who === 'A') {
@@ -190,9 +647,7 @@ const debugPanel = createDebugPanel({
         x = corner.x;
         z = corner.z;
       }
-      matchState.ball.pos[0] = x;
-      matchState.ball.pos[1] = tuning.ball.radius;
-      matchState.ball.pos[2] = z;
+      resetBall(matchState, tuning, x, z);
       syncPrevTransforms(matchState);
     });
   },
@@ -201,40 +656,32 @@ const debugPanel = createDebugPanel({
     snapshotStatus = `saved @ tick ${matchState.meta.tick}`;
   },
   onLoadSnapshot: () => {
-    if (!savedSnapshotJson) {
-      return;
-    }
+    if (!savedSnapshotJson) return;
     matchState = deserializeState(JSON.parse(savedSnapshotJson));
     loop.resetAccumulator();
     snapshotStatus = `loaded @ tick ${matchState.meta.tick}`;
     playersView.update(matchState, 0);
+    ballView.update(matchState, 0);
     cameraRig.snapToState(matchState, 0);
-  },
-  onResetDemo: () => {
-    matchState = createMatchState(seed, tuning, pitchGeo);
-    loop.resetAccumulator();
-    playersView.update(matchState, 0);
-    cameraRig.snapToState(matchState, 0);
+    const idx = findControlledIndex(matchState);
+    if (idx >= 0) debugPanel.setControlledPlayerIndex(idx);
   },
 });
 
 function showPauseOverlay() {
   loop.pause();
+  deviceInput.clearAll();
   pausedOverlay.style.display = 'flex';
 }
 
 function resumeFromPause() {
-  if (!loop.isPaused()) {
-    return;
-  }
+  if (!loop.isPaused()) return;
   pausedOverlay.style.display = 'none';
   loop.resume();
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) {
-    showPauseOverlay();
-  }
+  if (document.hidden) showPauseOverlay();
 });
 
 window.addEventListener('blur', () => {
@@ -242,18 +689,13 @@ window.addEventListener('blur', () => {
 });
 
 pausedOverlay.addEventListener('click', (event) => {
-  if (event.target === pausedOverlay) {
-    resumeFromPause();
-  }
+  if (event.target === pausedOverlay) resumeFromPause();
 });
 
 window.addEventListener('keydown', (event) => {
   if (
     loop.isPaused() &&
-    (event.key === 'p' ||
-      event.key === 'P' ||
-      event.key === ' ' ||
-      event.key === 'Enter')
+    (event.key === 'p' || event.key === 'P' || event.key === ' ' || event.key === 'Enter')
   ) {
     event.preventDefault();
     resumeFromPause();
@@ -275,9 +717,41 @@ window.addEventListener('keydown', (event) => {
     return;
   }
 
+  if (event.key === 'Tab') {
+    event.preventDefault();
+    cycleControlledPlayer(event.shiftKey ? 1 : 0);
+    return;
+  }
+
   if (event.key === 'c' || event.key === 'C') {
     cameraRig.cycleMode();
     debugPanel.setCameraMode(cameraRig.getMode());
+    return;
+  }
+
+  if (event.key === 'g' || event.key === 'G') {
+    const next = viewMode === 'Characters' ? 'Capsules' : 'Characters';
+    viewMode = next;
+    const useChars = next === 'Characters' && characterView !== null;
+    playersView.setCapsulesVisible(!useChars);
+    if (characterView) characterView.setVisible(useChars);
+    debugPanel.setViewMode(useChars ? 'Characters' : 'Capsules');
+    return;
+  }
+
+  if (event.key === 'v' || event.key === 'V') {
+    cameraRig.toggleFollowMode();
+    debugPanel.setFollowMode(cameraRig.getFollowMode());
+    return;
+  }
+
+  if (event.key === 'b' || event.key === 'B') {
+    queueCurrentKick();
+    return;
+  }
+
+  if (event.key === 'r' || event.key === 'R') {
+    queueResetBall();
     return;
   }
 
@@ -290,6 +764,10 @@ window.addEventListener('keydown', (event) => {
 });
 
 gameScene.engine.runRenderLoop(() => {
-  const rawDtSeconds = gameScene.engine.getDeltaTime() / 1000;
+  const rawDtSeconds = (gameScene.engine.getDeltaTime() / 1000) * labOptions.timeScale;
+  if (!loop.isPaused()) {
+    latestSample = deviceInput.sample(rawDtSeconds, cameraRig.getViewYaw());
+    isFirstSubstepOfFrame = true;
+  }
   loop.frame(rawDtSeconds);
 });

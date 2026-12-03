@@ -67,6 +67,14 @@ describe('PitchGeometry', () => {
     expect(created).toEqual({ x: -52.5, y: 0, z: 34 });
   });
 
+  it('clampToArea expands bounds outward by outwardMargin symmetrically', () => {
+    const out = { x: 0, y: 0, z: 0 };
+    const a = pitch.clampToArea({ x: 100, y: 0, z: 100 }, 3.0, out);
+    const b = pitch.clampToArea({ x: -100, y: 0, z: -100 }, 3.0);
+    expect(a).toEqual({ x: 55.5, y: 0, z: 37 });
+    expect(b).toEqual({ x: -55.5, y: 0, z: -37 });
+  });
+
   it('returns correct corner arc positions', () => {
     expect(pitch.getCornerArc('A', 'top')).toEqual({ x: -52.5, y: 0, z: 34 });
     expect(pitch.getCornerArc('A', 'bottom')).toEqual({ x: -52.5, y: 0, z: -34 });

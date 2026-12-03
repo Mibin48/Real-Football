@@ -1,9 +1,11 @@
 // @ts-check
 import { CreateCapsule } from '@babylonjs/core/Meshes/Builders/capsuleBuilder.js';
 import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder.js';
-import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder.js';
+import { CreateDisc } from '@babylonjs/core/Meshes/Builders/discBuilder.js';
+import { CreateLines } from '@babylonjs/core/Meshes/Builders/linesBuilder.js';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js';
 import { Color3 } from '@babylonjs/core/Maths/math.color.js';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
 import { ROLES } from '../sim/state.js';
 
 const PLAYER_HEIGHT = 1.8;
@@ -11,13 +13,13 @@ const PLAYER_RADIUS = 0.3;
 const PLAYER_HALF_HEIGHT = PLAYER_HEIGHT / 2;
 
 /**
- * Render 22 player capsules with facing indicators (using 3 shared materials) and the ball.
+ * Render 22 player capsules with facing indicators (3 shared materials),
+ * plus controlled-player ground ring highlight, velocity-heading arrow, and body-facing arrow.
  * Zero per-frame heap allocations.
  * @param {import('@babylonjs/core/scene.js').Scene} scene
- * @param {Readonly<import('../config/loadTuning.js').TuningConfig>} tuning
  * @param {import('../sim/state.js').MatchState} initialState
  */
-export function createPlayersView(scene, tuning, initialState) {
+export function createPlayersView(scene, initialState) {
   const matTeamA = new StandardMaterial('teamAMat', scene);
   matTeamA.diffuseColor = new Color3(0.85, 0.18, 0.18);
 
@@ -26,10 +28,6 @@ export function createPlayersView(scene, tuning, initialState) {
 
   const matGK = new StandardMaterial('gkMat', scene);
   matGK.diffuseColor = new Color3(0.95, 0.8, 0.15);
-
-  const matBall = new StandardMaterial('ballMat', scene);
-  matBall.diffuseColor = new Color3(0.98, 0.98, 0.98);
-  matBall.emissiveColor = new Color3(0.15, 0.15, 0.15);
 
   const count = initialState.players.count;
   /** @type {import('@babylonjs/core/Meshes/mesh.js').Mesh[]} */
@@ -59,27 +57,42 @@ export function createPlayersView(scene, tuning, initialState) {
     playerMeshes[i] = capsule;
   }
 
-  const ballRadius = tuning.ball.radius;
-  const ballMesh = CreateSphere(
-    'ballMesh',
-    { diameter: ballRadius * 2, segments: 20 },
+  // Controlled-player bright ground ring highlight
+  const ringMat = new StandardMaterial('ctrlRingMat', scene);
+  ringMat.diffuseColor = new Color3(0.15, 1.0, 0.45);
+  ringMat.emissiveColor = new Color3(0.1, 0.75, 0.3);
+  ringMat.alpha = 0.75;
+  const ctrlRing = CreateDisc(
+    'controlledRing',
+    { radius: 0.72, tessellation: 24 },
     scene
   );
-  ballMesh.material = matBall;
+  ctrlRing.rotation.x = Math.PI / 2;
+  ctrlRing.material = ringMat;
+  ctrlRing.position.y = 0.025;
+  ctrlRing.isVisible = false;
 
-  let ballScale = 2.5;
-  ballMesh.scaling.setAll(ballScale);
+  // Controlled-player velocity-heading arrow & thinner body-facing arrow
+  const velArrowPts = [new Vector3(0, 0.12, 0), new Vector3(0, 0.12, 1)];
+  const velArrow = CreateLines(
+    'ctrlVelArrow',
+    { points: velArrowPts, updatable: true },
+    scene
+  );
+  velArrow.color = new Color3(0.2, 1.0, 0.4);
+  velArrow.isVisible = false;
+
+  const faceArrowPts = [new Vector3(0, 0.16, 0), new Vector3(0, 0.16, 1)];
+  const faceArrow = CreateLines(
+    'ctrlFaceArrow',
+    { points: faceArrowPts, updatable: true },
+    scene
+  );
+  faceArrow.color = new Color3(1.0, 0.85, 0.2);
+  faceArrow.isVisible = false;
 
   /**
-   * @param {number} scale
-   */
-  function setBallScale(scale) {
-    ballScale = scale;
-    ballMesh.scaling.setAll(scale);
-  }
-
-  /**
-   * Interpolate player capsules and ball from prev -> current state.
+   * Interpolate player capsules and controlled-player indicators from prev -> current state.
    * Zero per-frame heap allocations.
    * @param {import('../sim/state.js').MatchState} state
    * @param {number} alpha
@@ -89,6 +102,11 @@ export function createPlayersView(scene, tuning, initialState) {
     const prevPos = state.players.prevPos;
     const rotY = state.players.rotY;
     const prevRotY = state.players.prevRotY;
+
+    let ctrlIdx = -1;
+    let ctrlX = 0;
+    let ctrlZ = 0;
+    let ctrlRot = 0;
 
     for (let i = 0; i < count; i++) {
       const base = i * 3;
@@ -102,33 +120,68 @@ export function createPlayersView(scene, tuning, initialState) {
       let dRot = rotY[i] - prevRotY[i];
       if (dRot > Math.PI) dRot -= Math.PI * 2;
       else if (dRot < -Math.PI) dRot += Math.PI * 2;
-      mesh.rotation.y = prevRotY[i] + dRot * alpha;
+      const interpRot = prevRotY[i] + dRot * alpha;
+      mesh.rotation.y = interpRot;
+
+      if (state.players.controlledBy[i] === 0) {
+        ctrlIdx = i;
+        ctrlX = x;
+        ctrlZ = z;
+        ctrlRot = interpRot;
+      }
     }
 
-    const bPos = state.ball.pos;
-    const bPrev = state.ball.prevPos;
-    const bx = bPrev[0] + (bPos[0] - bPrev[0]) * alpha;
-    const by = bPrev[1] + (bPos[1] - bPrev[1]) * alpha;
-    const bz = bPrev[2] + (bPos[2] - bPrev[2]) * alpha;
-    ballMesh.position.set(bx, by + ballRadius * (ballScale - 1), bz);
+    if (ctrlIdx >= 0) {
+      ctrlRing.isVisible = true;
+      ctrlRing.position.x = ctrlX;
+      ctrlRing.position.z = ctrlZ;
+
+      const spd = state.players.speed[ctrlIdx];
+      velArrow.isVisible = spd > 0.1;
+      if (velArrow.isVisible) {
+        const len = Math.max(0.6, spd * 0.28);
+        const h = state.players.heading[ctrlIdx];
+        velArrowPts[0].set(ctrlX, 0.12, ctrlZ);
+        velArrowPts[1].set(ctrlX + Math.sin(h) * len, 0.12, ctrlZ + Math.cos(h) * len);
+        CreateLines('ctrlVelArrow', { points: velArrowPts, instance: velArrow });
+      }
+
+      faceArrow.isVisible = true;
+      faceArrowPts[0].set(ctrlX, 0.16, ctrlZ);
+      faceArrowPts[1].set(
+        ctrlX + Math.sin(ctrlRot) * 1.1,
+        0.16,
+        ctrlZ + Math.cos(ctrlRot) * 1.1
+      );
+      CreateLines('ctrlFaceArrow', { points: faceArrowPts, instance: faceArrow });
+    } else {
+      ctrlRing.isVisible = false;
+      velArrow.isVisible = false;
+      faceArrow.isVisible = false;
+    }
   }
 
   function dispose() {
     for (let i = 0; i < count; i++) {
       playerMeshes[i].dispose();
     }
-    ballMesh.dispose();
+    ctrlRing.dispose();
+    velArrow.dispose();
+    faceArrow.dispose();
+    ringMat.dispose();
     matTeamA.dispose();
     matTeamB.dispose();
     matGK.dispose();
-    matBall.dispose();
   }
 
   return {
     update,
-    setBallScale,
-    getBallScale: () => ballScale,
-    getShadowCasters: () => [...playerMeshes, ballMesh],
+    setCapsulesVisible(/** @type {boolean} */ visible) {
+      for (let i = 0; i < count; i++) {
+        playerMeshes[i].setEnabled(visible);
+      }
+    },
+    getShadowCasters: () => playerMeshes,
     dispose,
   };
 }

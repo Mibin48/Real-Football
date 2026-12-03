@@ -6,6 +6,8 @@ import {
   setPlayerPos,
   zeroAllVelocities,
   syncPrevTransforms,
+  resetBall,
+  resetPlayersLocomotion,
 } from './state.js';
 import { getFormationPositions } from './formations.js';
 import { emit, EVENT_TYPES } from './events.js';
@@ -34,6 +36,7 @@ function resetToKickoffFormation(state, geometry) {
  */
 function finalizeScenario(state, id, phase) {
   zeroAllVelocities(state);
+  resetPlayersLocomotion(state);
   syncPrevTransforms(state);
   state.phase = phase;
   state.scenario.id = id;
@@ -41,16 +44,14 @@ function finalizeScenario(state, id, phase) {
 }
 
 /**
- * Set ball position on ground.
+ * Set ball position on ground and reset dynamic ball flags.
  * @param {import('./state.js').MatchState} state
  * @param {number} x
  * @param {number} z
- * @param {number} ballRadius
+ * @param {Readonly<import('../config/loadTuning.js').TuningConfig>} tuning
  */
-function setBallGroundPos(state, x, z, ballRadius) {
-  state.ball.pos[0] = x;
-  state.ball.pos[1] = ballRadius;
-  state.ball.pos[2] = z;
+function setBallGroundPos(state, x, z, tuning) {
+  resetBall(state, tuning, x, z);
 }
 
 /**
@@ -67,7 +68,7 @@ export const SCENARIOS = [
     label: '1. Kickoff (4-4-2)',
     apply(state, geometry, tuning) {
       resetToKickoffFormation(state, geometry);
-      setBallGroundPos(state, 0, 0, tuning.ball.radius);
+      setBallGroundPos(state, 0, 0, tuning);
       finalizeScenario(state, 'kickoff', PHASES.KICKOFF);
     },
   },
@@ -78,7 +79,7 @@ export const SCENARIOS = [
       resetToKickoffFormation(state, geometry);
       const spot = geometry.getPenaltySpot('B');
       const goalB = geometry.getGoalCenter('B');
-      setBallGroundPos(state, spot.x, spot.z, tuning.ball.radius);
+      setBallGroundPos(state, spot.x, spot.z, tuning);
 
       // Team A taker (index 9) 2 m behind spot facing +X; Team B GK (index 11) on goal line facing -X
       setPlayerPos(state, 9, spot.x - 2, 0, 0);
@@ -112,7 +113,7 @@ export const SCENARIOS = [
       // Team A attackers (9, 10) near center circle moving toward B's goal; ball with index 9
       setPlayerPos(state, 9, 2, 0, -3);
       setPlayerPos(state, 10, 4, 0, 5);
-      setBallGroundPos(state, 2.5, -3, tuning.ball.radius);
+      setBallGroundPos(state, 2.5, -3, tuning);
 
       // Team B defender (12) 20 m from B's goal; GK (11) on line
       setPlayerPos(state, 12, goalB.x - 20, 0, 1);
@@ -136,7 +137,7 @@ export const SCENARIOS = [
       resetToKickoffFormation(state, geometry);
       const corner = geometry.getCornerArc('B', 'top');
       const goalB = geometry.getGoalCenter('B');
-      setBallGroundPos(state, corner.x - 0.3, corner.z - 0.3, tuning.ball.radius);
+      setBallGroundPos(state, corner.x - 0.3, corner.z - 0.3, tuning);
 
       // Team A corner taker (index 7) beside arc
       setPlayerPos(state, 7, corner.x - 1.2, 0, corner.z - 0.8);
@@ -198,7 +199,7 @@ export const SCENARIOS = [
       const ax = goalB.x - 8;
       const az = 12;
       setPlayerPos(state, 9, ax, 0, az);
-      setBallGroundPos(state, ax + 0.5, az - 0.3, tuning.ball.radius);
+      setBallGroundPos(state, ax + 0.5, az - 0.3, tuning);
 
       // Team B GK near the near post
       setPlayerPos(state, 11, goalB.x - 0.6, 0, geometry.halfGoalWidth - 0.6);
@@ -216,7 +217,7 @@ export const SCENARIOS = [
       // Team B GK (11) with ball inside 6-yard box
       const gkX = goalB.x - geometry.sixYardLength * 0.5;
       setPlayerPos(state, 11, gkX, 0, 0);
-      setBallGroundPos(state, gkX - 0.6, 0, tuning.ball.radius);
+      setBallGroundPos(state, gkX - 0.6, 0, tuning);
 
       // 3 Team A pressers near edge of B's penalty box
       const boxEdgeX = goalB.x - geometry.penaltyAreaLength - 1.0;
@@ -240,7 +241,7 @@ export const SCENARIOS = [
 
       // Team A attacker (index 9) 16 m from B's goal line on z = 0 with ball
       setPlayerPos(state, 9, goalB.x - 16, 0, 0);
-      setBallGroundPos(state, goalB.x - 15.2, 0, tuning.ball.radius);
+      setBallGroundPos(state, goalB.x - 15.2, 0, tuning);
 
       // Team B GK on line
       setPlayerPos(state, 11, goalB.x - 0.5, 0, 0);
@@ -272,7 +273,7 @@ export const SCENARIOS = [
 
       // Team A midfielder (index 5) with ball at halfway line
       setPlayerPos(state, 5, 0, 0, -2);
-      setBallGroundPos(state, 0.5, -2, tuning.ball.radius);
+      setBallGroundPos(state, 0.5, -2, tuning);
 
       finalizeScenario(state, 'offsideTrap', PHASES.OPEN_PLAY);
     },

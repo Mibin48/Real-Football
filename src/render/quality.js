@@ -65,7 +65,11 @@ export function createQualityManager({
     }
 
     stadiumView.setVisible(cfg.stadiumEnabled);
-    engine.setHardwareScalingLevel(cfg.hardwareScalingLevel);
+    const dpr =
+      typeof window !== 'undefined'
+        ? Math.min(Math.max(window.devicePixelRatio || 1, 1), 2)
+        : 1;
+    engine.setHardwareScalingLevel(cfg.hardwareScalingLevel / dpr);
   }
 
   applyTier(currentTier);

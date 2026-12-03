@@ -12,6 +12,7 @@ export const EVENT_TYPES = Object.freeze({
   SCENARIO_LOADED: 7,
   PLAYER_SWITCHED: 8,
   DEBUG: 9,
+  FOOTSTEP: 10,
 });
 
 /** @type {Readonly<Record<number, string>>} */

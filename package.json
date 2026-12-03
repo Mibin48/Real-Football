@@ -10,10 +10,12 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "assets:validate": "node tools/validate-assets.mjs",
-    "assets:init": "node tools/validate-assets.mjs --init-reference"
+    "assets:init": "node tools/validate-assets.mjs --init-reference",
+    "assets:merge": "node tools/merge-clips.mjs --character public/assets/characters/source/character.glb --clips public/assets/characters/source/clips --out public/assets/characters/character.glb --budget-kb 4000"
   },
   "dependencies": {
     "@babylonjs/core": "9.38.1",
+    "@babylonjs/loaders": "9.38.1",
     "lil-gui": "0.21.0"
   },
   "devDependencies": {

@@ -160,6 +160,22 @@ export function createPitchGeometry(pitchCfg) {
   }
 
   /**
+   * Clamp `pos` to pitch bounds expanded outward by `outwardMargin`.
+   * @param {Vec3Like} pos
+   * @param {number} [outwardMargin=0]
+   * @param {Vec3} [out]
+   * @returns {Vec3}
+   */
+  function clampToArea(pos, outwardMargin = 0, out = { x: 0, y: 0, z: 0 }) {
+    const maxX = Math.max(0, halfLength + outwardMargin);
+    const maxZ = Math.max(0, halfWidth + outwardMargin);
+    out.x = Math.min(maxX, Math.max(-maxX, pos.x));
+    out.y = pos.y ?? 0;
+    out.z = Math.min(maxZ, Math.max(-maxZ, pos.z));
+    return out;
+  }
+
+  /**
    * True only when the WHOLE ball is past a boundary line.
    * @param {Vec3Like} pos
    * @param {number} ballRadius
@@ -260,6 +276,7 @@ export function createPitchGeometry(pitchCfg) {
     getPenaltySpot,
     getPenaltyArcPoints,
     clampToPitch,
+    clampToArea,
     isOutOfBounds,
     isGoal,
   });

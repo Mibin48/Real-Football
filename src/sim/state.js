@@ -21,8 +21,18 @@ export const PHASES = Object.freeze({
   FULL_TIME: 'FULL_TIME',
 });
 
+/** @readonly */
+export const LOCO_STATES = Object.freeze({
+  IDLE: 0,
+  WALK: 1,
+  JOG: 2,
+  SPRINT: 3,
+  TURN: 4,
+  JOCKEY: 5,
+});
+
 /**
- * Facing convention: rotY = 0 faces +Z.
+ * Facing convention: rotY = 0 faces +Z, heading theta gives (sin theta, cos theta).
  * Team A attacks +X -> rotY = +Math.PI / 2.
  * Team B attacks -X -> rotY = -Math.PI / 2.
  */
@@ -41,6 +51,7 @@ export const TEAM_B_FACING_Y = -Math.PI / 2;
  */
 export function createMatchState(seed, tuning, geometry) {
   const playerCount = 22;
+  const inputSlots = 4;
   const team = new Uint8Array(playerCount);
   const role = new Uint8Array(playerCount);
   const pos = new Float64Array(playerCount * 3);
@@ -53,20 +64,43 @@ export function createMatchState(seed, tuning, geometry) {
   const stamina = new Float32Array(playerCount);
   const controlledBy = new Int8Array(playerCount);
   const task = new Uint8Array(playerCount);
+  const locoState = new Uint8Array(playerCount);
+  const turnTimer = new Float32Array(playerCount);
+  const turnDuration = new Float32Array(playerCount);
+  const turnTargetSpeed = new Float32Array(playerCount);
+  const speedStat = new Float32Array(playerCount);
+  const heading = new Float64Array(playerCount);
+  const speed = new Float32Array(playerCount);
+  const stridePhase = new Float32Array(playerCount);
+  const prevStridePhase = new Float32Array(playerCount);
+  const footContact = new Uint8Array(playerCount);
+  const accelLong = new Float32Array(playerCount);
+  const headingRate = new Float32Array(playerCount);
 
   for (let i = 0; i < 11; i++) {
     team[i] = 0;
     rotY[i] = TEAM_A_FACING_Y;
+    heading[i] = TEAM_A_FACING_Y;
   }
   for (let i = 11; i < playerCount; i++) {
     team[i] = 1;
     rotY[i] = TEAM_B_FACING_Y;
+    heading[i] = TEAM_B_FACING_Y;
   }
   stamina.fill(1.0);
+  speedStat.fill(tuning.player.defaultSpeedStat);
   controlledBy.fill(-1);
 
   getFormationPositions('4-4-2', 'A', geometry, pos, role, 0);
   getFormationPositions('4-4-2', 'B', geometry, pos, role, 11);
+
+  // Assign slot 0 to first striker (ROLES.ST) of team A via role lookup
+  for (let i = 0; i < playerCount; i++) {
+    if (team[i] === 0 && role[i] === ROLES.ST) {
+      controlledBy[i] = 0;
+      break;
+    }
+  }
 
   prevPos.set(pos);
   prevRotY.set(rotY);
@@ -100,6 +134,13 @@ export function createMatchState(seed, tuning, geometry) {
       prevQuat: new Float64Array([0, 0, 0, 1]),
       lastTouchTeam: -1,
       lastTouchPlayer: -1,
+      goalLatched: 0,
+      contact: 1,
+      bounceCooldown: 0,
+      sleeping: 1,
+      bounceCount: 0,
+      lastGoalSide: 0,
+      netStretch: 0,
     },
     players: {
       count: playerCount,
@@ -115,10 +156,107 @@ export function createMatchState(seed, tuning, geometry) {
       stamina,
       controlledBy,
       task,
+      locoState,
+      turnTimer,
+      turnDuration,
+      turnTargetSpeed,
+      speedStat,
+      heading,
+      speed,
+      stridePhase,
+      prevStridePhase,
+      footContact,
+      accelLong,
+      headingRate,
+    },
+    inputs: {
+      moveX: new Float32Array(inputSlots),
+      moveY: new Float32Array(inputSlots),
+      sprint: new Uint8Array(inputSlots),
+      jockey: new Uint8Array(inputSlots),
+      held: new Uint16Array(inputSlots),
+      pressed: new Uint16Array(inputSlots),
+      jockeyTargetX: new Float32Array(inputSlots),
+      jockeyTargetZ: new Float32Array(inputSlots),
+      jockeyHasTarget: new Uint8Array(inputSlots),
     },
     events: createEventQueue(tuning.events.capacity),
     scenario: { id: '' },
   };
+}
+
+/**
+ * Reset all 4 input slots to zero (zero allocation).
+ * @param {MatchState} state
+ */
+export function clearInputs(state) {
+  const inp = state.inputs;
+  inp.moveX.fill(0);
+  inp.moveY.fill(0);
+  inp.sprint.fill(0);
+  inp.jockey.fill(0);
+  inp.held.fill(0);
+  inp.pressed.fill(0);
+  inp.jockeyTargetX.fill(0);
+  inp.jockeyTargetZ.fill(0);
+  inp.jockeyHasTarget.fill(0);
+}
+
+/**
+ * Reset player locomotion arrays and inputs (used by scenarios).
+ * @param {MatchState} state
+ */
+export function resetPlayersLocomotion(state) {
+  const p = state.players;
+  p.heading.set(p.rotY);
+  p.speed.fill(0);
+  p.locoState.fill(LOCO_STATES.IDLE);
+  p.animState.fill(LOCO_STATES.IDLE);
+  p.stamina.fill(1.0);
+  p.turnTimer.fill(0);
+  p.turnDuration.fill(0);
+  p.turnTargetSpeed.fill(0);
+  p.stridePhase.fill(0);
+  p.prevStridePhase.fill(0);
+  p.footContact.fill(0);
+  p.accelLong.fill(0);
+  p.headingRate.fill(0);
+  clearInputs(state);
+}
+
+/**
+ * Reset the ball cleanly to rest on the pitch at (x, r, z).
+ * @param {MatchState} state
+ * @param {Readonly<import('../config/loadTuning.js').TuningConfig>} tuning
+ * @param {number} [x=0]
+ * @param {number} [z=0]
+ */
+export function resetBall(state, tuning, x = 0, z = 0) {
+  const b = state.ball;
+  const r = tuning.ball.radius;
+  b.pos[0] = x;
+  b.pos[1] = r;
+  b.pos[2] = z;
+  b.prevPos[0] = x;
+  b.prevPos[1] = r;
+  b.prevPos[2] = z;
+  b.vel.fill(0);
+  b.angVel.fill(0);
+  b.quat[0] = 0;
+  b.quat[1] = 0;
+  b.quat[2] = 0;
+  b.quat[3] = 1;
+  b.prevQuat[0] = 0;
+  b.prevQuat[1] = 0;
+  b.prevQuat[2] = 0;
+  b.prevQuat[3] = 1;
+  b.goalLatched = 0;
+  b.contact = 1;
+  b.bounceCooldown = 0;
+  b.sleeping = 1;
+  b.bounceCount = 0;
+  b.lastGoalSide = 0;
+  b.netStretch = 0;
 }
 
 /**

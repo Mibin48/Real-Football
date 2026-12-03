@@ -18,6 +18,19 @@ import {
 } from './cameraMath.js';
 
 /** @typedef {'broadcast' | 'dls' | 'debugOrbit'} CameraMode */
+/** @typedef {'ball' | 'controlled'} FollowMode */
+
+/**
+ * Find the player index assigned to input slot 0.
+ * @param {import('../sim/state.js').MatchState} state
+ * @returns {number}
+ */
+function findControlledPlayerIndex(state) {
+  for (let i = 0; i < state.players.count; i++) {
+    if (state.players.controlledBy[i] === 0) return i;
+  }
+  return -1;
+}
 
 /**
  * Babylon camera rig: owns broadcast/DLS UniversalCamera and debugOrbit ArcRotateCamera.
@@ -56,13 +69,15 @@ export function createCameraRig(scene, canvas, tuning, pitchGeo, initialState) {
 
   /** @type {CameraMode} */
   let mode = /** @type {CameraMode} */ (camCfg.mode || 'broadcast');
+  /** @type {FollowMode} */
+  let followMode = /** @type {FollowMode} */ (camCfg.followMode || 'controlled');
 
-  // Preallocated scratch objects (zero per-frame heap allocations)
   const interpPlayers = {
     count: initialState.players.count,
     pos: new Float64Array(initialState.players.count * 3),
   };
   const ballPos = { x: 0, y: 0, z: 0 };
+  const anchorPos = { x: 0, y: 0, z: 0 };
   const ballVel = { x: 0, z: 0 };
   const focusOut = { x: 0, y: 0, z: 0 };
   const tracked = { x: 0, y: 0, z: 0 };
@@ -79,7 +94,7 @@ export function createCameraRig(scene, canvas, tuning, pitchGeo, initialState) {
   const springCamZ = { x: -30, v: 0 };
   const blendState = { b: 0 };
   const lookAheadCtx = {
-    ballPos,
+    ballPos: anchorPos,
     ballVel,
     lastTouchTeam: -1,
     possessorSpeedAlongAttack: 0,
@@ -128,10 +143,7 @@ export function createCameraRig(scene, canvas, tuning, pitchGeo, initialState) {
    * @param {CameraMode} targetMode
    */
   function getPreset(targetMode) {
-    if (targetMode === 'dls') {
-      return camCfg.presets.dls;
-    }
-    return camCfg.presets.broadcast;
+    return targetMode === 'dls' ? camCfg.presets.dls : camCfg.presets.broadcast;
   }
 
   /**
@@ -163,6 +175,24 @@ export function createCameraRig(scene, canvas, tuning, pitchGeo, initialState) {
   }
 
   /**
+   * @param {FollowMode} nextFollow
+   */
+  function setFollowMode(nextFollow) {
+    followMode = nextFollow;
+  }
+
+  function toggleFollowMode() {
+    followMode = followMode === 'ball' ? 'controlled' : 'ball';
+  }
+
+  function getViewYaw() {
+    if (mode === 'debugOrbit') {
+      return Math.atan2(-Math.cos(orbitCam.alpha), -Math.sin(orbitCam.alpha));
+    }
+    return 0;
+  }
+
+  /**
    * Interpolate ball and player positions into preallocated scratch buffers.
    * @param {import('../sim/state.js').MatchState} state
    * @param {number} alpha
@@ -183,6 +213,19 @@ export function createCameraRig(scene, canvas, tuning, pitchGeo, initialState) {
     for (let i = 0; i < len; i++) {
       interpPlayers.pos[i] = pPrev[i] + (pPos[i] - pPrev[i]) * alpha;
     }
+
+    const ctrlIdx = findControlledPlayerIndex(state);
+    if (followMode === 'controlled' && ctrlIdx >= 0) {
+      const c3 = ctrlIdx * 3;
+      anchorPos.x = interpPlayers.pos[c3];
+      anchorPos.y = interpPlayers.pos[c3 + 1];
+      anchorPos.z = interpPlayers.pos[c3 + 2];
+    } else {
+      anchorPos.x = ballPos.x;
+      anchorPos.y = ballPos.y;
+      anchorPos.z = ballPos.z;
+    }
+    return ctrlIdx;
   }
 
   /**
@@ -191,27 +234,27 @@ export function createCameraRig(scene, canvas, tuning, pitchGeo, initialState) {
    * @param {number} [alpha=0]
    */
   function snapToState(state, alpha = 0) {
-    sampleInterpolatedState(state, alpha);
+    const ctrlIdx = sampleInterpolatedState(state, alpha);
     computeFocus(
-      ballPos,
+      anchorPos,
       interpPlayers,
       state.ball.lastTouchPlayer,
       pitchGeo,
       camCfg,
-      focusOut
+      focusOut,
+      followMode
     );
     clampTrackedBounds(focusOut, pitchGeo, camCfg, clampedOut);
     tracked.x = clampedOut.x;
     tracked.y = 0;
     tracked.z = clampedOut.z;
 
-    blendState.b =
-      state.ball.lastTouchTeam === 0
-        ? 1
-        : state.ball.lastTouchTeam === 1
-          ? -1
-          : 0;
-    lookAheadCtx.lastTouchTeam = state.ball.lastTouchTeam;
+    const teamForLook =
+      followMode === 'controlled' && ctrlIdx >= 0
+        ? state.players.team[ctrlIdx]
+        : state.ball.lastTouchTeam;
+    blendState.b = teamForLook === 0 ? 1 : teamForLook === 1 ? -1 : 0;
+    lookAheadCtx.lastTouchTeam = teamForLook;
     lookAheadCtx.possessorSpeedAlongAttack = 0;
     lastLookAhead = computeLookAhead(lookAheadCtx, blendState, 0, pitchGeo, camCfg);
 
@@ -225,8 +268,11 @@ export function createCameraRig(scene, canvas, tuning, pitchGeo, initialState) {
       ...camCfg,
       baseDistance: preset.baseDistance,
     };
-    const ballSpeed = Math.hypot(state.ball.vel[0], state.ball.vel[2]);
-    springD.x = computeTargetDistance(ballPos, ballSpeed, interpPlayers, pitchGeo, activeCfg);
+    const anchorSpeed =
+      followMode === 'controlled' && ctrlIdx >= 0
+        ? state.players.speed[ctrlIdx]
+        : Math.hypot(state.ball.vel[0], state.ball.vel[2]);
+    springD.x = computeTargetDistance(anchorPos, anchorSpeed, interpPlayers, pitchGeo, activeCfg);
     springD.v = 0;
 
     cameraPositionFor(tracked, springD.x, preset.pitchDeg, desiredCamPos);
@@ -252,15 +298,16 @@ export function createCameraRig(scene, canvas, tuning, pitchGeo, initialState) {
    */
   function update(state, alpha, rawDt, isPaused) {
     const dt = isPaused ? 0 : Math.min(Math.max(rawDt, 0), tuning.loop.maxFrameDt);
-    sampleInterpolatedState(state, alpha);
+    const ctrlIdx = sampleInterpolatedState(state, alpha);
 
     computeFocus(
-      ballPos,
+      anchorPos,
       interpPlayers,
       state.ball.lastTouchPlayer,
       pitchGeo,
       camCfg,
-      focusOut
+      focusOut,
+      followMode
     );
     applyLeash(tracked, focusOut, camCfg.deadRadius, leashOut);
     clampTrackedBounds(leashOut, pitchGeo, camCfg, clampedOut);
@@ -268,14 +315,21 @@ export function createCameraRig(scene, canvas, tuning, pitchGeo, initialState) {
     tracked.y = 0;
     tracked.z = clampedOut.z;
 
-    lookAheadCtx.lastTouchTeam = state.ball.lastTouchTeam;
-    if (state.ball.lastTouchPlayer >= 0 && state.ball.lastTouchPlayer < state.players.count) {
-      const side = state.ball.lastTouchTeam === 0 ? 'A' : 'B';
+    if (followMode === 'controlled' && ctrlIdx >= 0) {
+      const team = state.players.team[ctrlIdx];
+      const side = team === 0 ? 'A' : 'B';
       const dir = pitchGeo.getAttackDirection(side);
-      const pvX = state.players.vel[state.ball.lastTouchPlayer * 3];
-      lookAheadCtx.possessorSpeedAlongAttack = pvX * dir;
+      lookAheadCtx.lastTouchTeam = team;
+      lookAheadCtx.possessorSpeedAlongAttack = state.players.vel[ctrlIdx * 3] * dir;
     } else {
-      lookAheadCtx.possessorSpeedAlongAttack = 0;
+      lookAheadCtx.lastTouchTeam = state.ball.lastTouchTeam;
+      if (state.ball.lastTouchPlayer >= 0 && state.ball.lastTouchPlayer < state.players.count) {
+        const side = state.ball.lastTouchTeam === 0 ? 'A' : 'B';
+        const dir = pitchGeo.getAttackDirection(side);
+        lookAheadCtx.possessorSpeedAlongAttack = state.players.vel[state.ball.lastTouchPlayer * 3] * dir;
+      } else {
+        lookAheadCtx.possessorSpeedAlongAttack = 0;
+      }
     }
 
     lastLookAhead = computeLookAhead(lookAheadCtx, blendState, dt, pitchGeo, camCfg);
@@ -286,9 +340,13 @@ export function createCameraRig(scene, canvas, tuning, pitchGeo, initialState) {
     stepSpring(springLookZ, targetLookZ, camCfg.omegaLook, dt, 0);
 
     const preset = getPreset(mode === 'debugOrbit' ? 'broadcast' : mode);
+    const anchorSpeed =
+      followMode === 'controlled' && ctrlIdx >= 0
+        ? state.players.speed[ctrlIdx]
+        : Math.hypot(state.ball.vel[0], state.ball.vel[2]);
     const targetD = computeTargetDistance(
-      ballPos,
-      Math.hypot(state.ball.vel[0], state.ball.vel[2]),
+      anchorPos,
+      anchorSpeed,
       interpPlayers,
       pitchGeo,
       {
@@ -328,7 +386,6 @@ export function createCameraRig(scene, canvas, tuning, pitchGeo, initialState) {
     }
   }
 
-  // Initialize active camera & snap
   setMode(mode);
   snapToState(initialState, 0);
 
@@ -338,6 +395,10 @@ export function createCameraRig(scene, canvas, tuning, pitchGeo, initialState) {
     setMode,
     cycleMode,
     getMode: () => mode,
+    setFollowMode,
+    toggleFollowMode,
+    getFollowMode: () => followMode,
+    getViewYaw,
     setDebugDraw(/** @type {boolean} */ enabled) {
       debugDrawEnabled = enabled;
       syncDebugVisibility();
@@ -346,6 +407,7 @@ export function createCameraRig(scene, canvas, tuning, pitchGeo, initialState) {
     getHudStats() {
       return {
         mode,
+        followMode,
         D: springD.x,
         lookAhead: lastLookAhead,
         trackedX: tracked.x,
