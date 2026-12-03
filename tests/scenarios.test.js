@@ -11,8 +11,9 @@ const tuning = loadTuning();
 const pitch = createPitchGeometry(tuning.pitch);
 
 describe('scenarios', () => {
-  it('defines 8 scenarios with valid, separated, deterministic placements and emits SCENARIO_LOADED', () => {
-    expect(SCENARIOS.length).toBe(8);
+  it('defines 12 scenarios with valid, separated, deterministic placements and emits SCENARIO_LOADED', () => {
+    expect(SCENARIOS.length).toBe(12);
+    const parkedIds = new Set(['dribbleLab', 'dribbleShield', 'trapLab', 'ballLabEmpty']);
 
     const clampOut = { x: 0, y: 0, z: 0 };
 
@@ -46,9 +47,11 @@ describe('scenarios', () => {
         const xi = getPlayerX(s1, i);
         const zi = getPlayerZ(s1, i);
         expect(Number.isFinite(xi) && Number.isFinite(zi)).toBe(true);
-        pitch.clampToPitch({ x: xi, y: 0, z: zi }, 0, clampOut);
-        expect(clampOut.x, `${scenario.id} player ${i} x out of pitch`).toBe(xi);
-        expect(clampOut.z, `${scenario.id} player ${i} z out of pitch`).toBe(zi);
+        if (!parkedIds.has(scenario.id)) {
+          pitch.clampToPitch({ x: xi, y: 0, z: zi }, 0, clampOut);
+          expect(clampOut.x, `${scenario.id} player ${i} x out of pitch`).toBe(xi);
+          expect(clampOut.z, `${scenario.id} player ${i} z out of pitch`).toBe(zi);
+        }
 
         for (let j = i + 1; j < 22; j++) {
           const dx = xi - getPlayerX(s1, j);

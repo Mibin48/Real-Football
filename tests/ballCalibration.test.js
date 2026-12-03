@@ -1,5 +1,6 @@
 // @ts-check
 import { describe, it, expect } from 'vitest';
+import rawTuning from '../src/config/tuning.json' with { type: 'json' };
 import { loadTuning } from '../src/config/loadTuning.js';
 import { createPitchGeometry } from '../src/sim/PitchGeometry.js';
 import { createMatchState, resetBall } from '../src/sim/state.js';
@@ -7,7 +8,10 @@ import { physicsStep } from '../src/sim/step.js';
 import { stepBall } from '../src/sim/ballPhysics.js';
 import { applyKick } from '../src/sim/ballActions.js';
 
-const tuning = loadTuning();
+const tuning = loadTuning({
+  ...rawTuning,
+  ballControl: { ...rawTuning.ballControl, enabled: false },
+});
 const pitch = createPitchGeometry(tuning.pitch);
 const dt = 1 / tuning.loop.physicsHz;
 

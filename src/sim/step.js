@@ -1,6 +1,7 @@
 // @ts-check
 import { syncPrevTransforms } from './state.js';
 import { stepBall } from './ballPhysics.js';
+import { stepBallControl } from './ballControl.js';
 import { stepPlayers } from './locomotion.js';
 
 /**
@@ -17,8 +18,12 @@ export function physicsStep(state, dt, tuning, geometry) {
   state.meta.tick++;
   state.meta.simTime = state.meta.tick / tuning.loop.physicsHz;
 
-  stepBall(state, dt, tuning, geometry);
   stepPlayers(state, dt, tuning, geometry);
+  stepBallControl(state, dt, tuning, geometry);
+  stepBall(state, dt, tuning, geometry);
+
+  // Clear one-tick input edge bits at the end of the physics tick
+  state.inputs.pressed.fill(0);
 }
 
 /**

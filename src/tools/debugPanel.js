@@ -3,9 +3,12 @@ import GUI from 'lil-gui';
 import { EVENT_TYPES } from '../sim/events.js';
 import { LOCO_STATES } from '../sim/state.js';
 import { computeStaminaMult, computeVSprintMax, strideLengthAt, cyclesPerSecondAt } from '../sim/locomotion.js';
+import { computeTouchInterval } from '../sim/dribbleMath.js';
 import ballPresets from '../config/ballPresets.json' with { type: 'json' };
 
 const LOCO_STATE_NAMES = ['IDLE', 'WALK', 'JOG', 'SPRINT', 'TURN', 'JOCKEY'];
+const TOUCH_TYPE_NAMES = ['DRIBBLE', 'TURN', 'KNOCKON', 'TRAP', 'DEFLECT', 'HOLD'];
+const TRAP_TYPE_NAMES = ['GROUND', 'THIGH', 'CHEST', 'POOR'];
 
 /**
  * @typedef {Object} KickParams
@@ -71,6 +74,17 @@ const LOCO_STATE_NAMES = ['IDLE', 'WALK', 'JOG', 'SPRINT', 'TURN', 'JOCKEY'];
  * @property {(where: 'ownBox' | 'halfway' | 'oppBox' | 'corner') => void} onTeleportBall
  * @property {() => void} onSaveSnapshot
  * @property {() => void} onLoadSnapshot
+ * @property {(enabled: boolean) => void} onBallControlEnabledChange
+ * @property {(stat: number) => void} onControlStatChange
+ * @property {(offset: number) => void} onTouchPhaseOffsetChange
+ * @property {(mult: number) => void} onTouchDistMultChange
+ * @property {(enabled: boolean) => void} onDribbleNoiseToggle
+ * @property {(enabled: boolean) => void} onDribbleGuidanceToggle
+ * @property {() => void} onGiveBall
+ * @property {() => void} onReleaseBall
+ * @property {(kind: 'ground' | 'thigh' | 'chest' | 'high' | 'fast' | 'poor') => void} onServe
+ * @property {(v: boolean) => void} onPossMarkersToggle
+ * @property {(v: boolean) => void} onPossLineToggle
  */
 
 /**
@@ -122,6 +136,17 @@ export function createDebugPanel({
   onTeleportBall,
   onSaveSnapshot,
   onLoadSnapshot,
+  onBallControlEnabledChange,
+  onControlStatChange,
+  onTouchPhaseOffsetChange,
+  onTouchDistMultChange,
+  onDribbleNoiseToggle,
+  onDribbleGuidanceToggle,
+  onGiveBall,
+  onReleaseBall,
+  onServe,
+  onPossMarkersToggle,
+  onPossLineToggle,
 }) {
   const hudEl = document.createElement('div');
   hudEl.id = 'debug-hud';
@@ -400,6 +425,59 @@ export function createDebugPanel({
   snapFolder.add(controlsState, 'copySeedUrl').name('Copy seed URL');
   snapFolder.close();
 
+  const dribbleFolder = gui.addFolder('Dribbling & Traps');
+  const dribbleGuiState = {
+    enabled: tuning.ballControl.enabled,
+    controlStat: tuning.ballControl.controlStatDefault,
+    touchPhaseOffset: tuning.ballControl.touchPhaseOffset,
+    touchDistMult: 1.0,
+    noise: true,
+    guidance: true,
+    markers: true,
+    line: true,
+  };
+  dribbleFolder
+    .add(dribbleGuiState, 'enabled')
+    .name('ballControl.enabled')
+    .onChange((/** @type {boolean} */ v) => onBallControlEnabledChange(v));
+  dribbleFolder
+    .add(dribbleGuiState, 'controlStat', 0.1, 1.0, 0.05)
+    .name('Control stat')
+    .onChange((/** @type {number} */ v) => onControlStatChange(v));
+  dribbleFolder
+    .add(dribbleGuiState, 'touchPhaseOffset', -0.1, 0.3, 0.01)
+    .name('Touch phase offset')
+    .onChange((/** @type {number} */ v) => onTouchPhaseOffsetChange(v));
+  dribbleFolder
+    .add(dribbleGuiState, 'touchDistMult', 0.5, 2.0, 0.05)
+    .name('Touch dist mult')
+    .onChange((/** @type {number} */ v) => onTouchDistMultChange(v));
+  dribbleFolder
+    .add(dribbleGuiState, 'noise')
+    .name('Dribble noise')
+    .onChange((/** @type {boolean} */ v) => onDribbleNoiseToggle(v));
+  dribbleFolder
+    .add(dribbleGuiState, 'guidance')
+    .name('Close guidance')
+    .onChange((/** @type {boolean} */ v) => onDribbleGuidanceToggle(v));
+  dribbleFolder.add({ fn: () => onGiveBall() }, 'fn').name('Give ball (H)');
+  dribbleFolder.add({ fn: () => onReleaseBall() }, 'fn').name('Release ball');
+  dribbleFolder.add({ fn: () => onServe('ground') }, 'fn').name('Serve: Ground 15m/s');
+  dribbleFolder.add({ fn: () => onServe('thigh') }, 'fn').name('Serve: Thigh');
+  dribbleFolder.add({ fn: () => onServe('chest') }, 'fn').name('Serve: Chest');
+  dribbleFolder.add({ fn: () => onServe('high') }, 'fn').name('Serve: High (>1.75m)');
+  dribbleFolder.add({ fn: () => onServe('fast') }, 'fn').name('Serve: Fast 25m/s');
+  dribbleFolder.add({ fn: () => onServe('poor') }, 'fn').name('Serve: Poor trap');
+  dribbleFolder
+    .add(dribbleGuiState, 'markers')
+    .name('Show poss markers')
+    .onChange((/** @type {boolean} */ v) => onPossMarkersToggle(v));
+  dribbleFolder
+    .add(dribbleGuiState, 'line')
+    .name('Show poss-ball line')
+    .onChange((/** @type {boolean} */ v) => onPossLineToggle(v));
+  dribbleFolder.close();
+
   function syncKickDisplays() {
     cSpeed.updateDisplay();
     cEl.updateDisplay();
@@ -450,6 +528,7 @@ export function createDebugPanel({
    * @param {{ wIdle: number, wWalk: number, wJog: number, wSprint: number, leanPitch: number, leanRoll: number }} animStats
    * @param {{ skateL: number, skateR: number, skatePct: number }} skateStats
    * @param {number} frameMs
+   * @param {{ sepNow: number, sepMean3s: number, sepMax3s: number, lastTouchType: number, lastTrapQ: number, lastTrapType: number }} dribbleStats
    */
   function update(
     fps,
@@ -461,7 +540,8 @@ export function createDebugPanel({
     metrics,
     animStats,
     skateStats,
-    frameMs
+    frameMs,
+    dribbleStats
   ) {
     if (hudEl.style.display === 'none') return;
 
@@ -483,10 +563,16 @@ export function createDebugPanel({
       const stName = LOCO_STATE_NAMES[p.locoState[ctrlIdx]] ?? String(p.locoState[ctrlIdx]);
       const sLen = strideLengthAt(spd, tuning);
       const cps = cyclesPerSecondAt(spd, tuning);
+      const nSteps = spd >= tuning.ballControl.sprintTouchSpeedFraction * vMax ? 2 : 1;
+      const tNext = spd >= tuning.ballControl.holdSpeedMax ? computeTouchInterval(spd, nSteps, tuning) - p.touchTimer[ctrlIdx] : 0;
+      const touchName = dribbleStats.lastTouchType >= 0 ? (TOUCH_TYPE_NAMES[dribbleStats.lastTouchType] ?? '-') : '-';
+      const trapName = dribbleStats.lastTrapType >= 0 ? (TRAP_TYPE_NAMES[dribbleStats.lastTrapType] ?? '-') : '-';
       playerLine =
         `Player #${ctrlIdx} (${p.team[ctrlIdx] === 0 ? 'A' : 'B'}): ${stName} | spd=${spd.toFixed(2)}/${vMax.toFixed(2)} | stam=${(stam * 100).toFixed(0)}% (x${sMult.toFixed(2)})\n` +
         `Stride: ph=${p.stridePhase[ctrlIdx].toFixed(2)} cps=${cps.toFixed(2)} len=${sLen.toFixed(2)}m | W:[I${animStats.wIdle.toFixed(2)} W${animStats.wWalk.toFixed(2)} J${animStats.wJog.toFixed(2)} S${animStats.wSprint.toFixed(2)}]\n` +
-        `Lean: P=${(animStats.leanPitch * 57.3).toFixed(1)}d R=${(animStats.leanRoll * 57.3).toFixed(1)}d | Skate: L=${skateStats.skateL.toFixed(2)} R=${skateStats.skateR.toFixed(2)} (${skateStats.skatePct.toFixed(1)}%)`;
+        `Lean: P=${(animStats.leanPitch * 57.3).toFixed(1)}d R=${(animStats.leanRoll * 57.3).toFixed(1)}d | Skate: L=${skateStats.skateL.toFixed(2)} R=${skateStats.skateR.toFixed(2)} (${skateStats.skatePct.toFixed(1)}%)\n` +
+        `Poss: #${state.ball.possessor} (${state.ball.possessionTime.toFixed(2)}s) | Sep: ${dribbleStats.sepNow.toFixed(2)}m (3s avg ${dribbleStats.sepMean3s.toFixed(2)} max ${dribbleStats.sepMax3s.toFixed(2)}) | Touches: ${p.touchStepCounter[ctrlIdx]} next=${Math.max(0, tNext).toFixed(2)}s\n` +
+        `Touch: ${touchName} | Trap: q=${dribbleStats.lastTrapQ.toFixed(2)} (${trapName}) | Ctrl=${p.controlStat[ctrlIdx].toFixed(2)} Lock=${p.possessionLockout[ctrlIdx].toFixed(2)}/${p.actionLock[ctrlIdx].toFixed(2)} Shield=${p.shieldSide[ctrlIdx]} KO=${p.knockOnTimer[ctrlIdx].toFixed(2)}/${p.knockOnCooldown[ctrlIdx].toFixed(2)}`;
     }
 
     const b = state.ball;
@@ -500,7 +586,7 @@ export function createDebugPanel({
       `${playerLine}\n` +
       `Ball: ${ballStateStr} spd=${bSpeed.toFixed(1)} Fwd=${metrics.forwardDist.toFixed(1)}m | Cam: ${camHud.mode}/${camHud.followMode} D=${camHud.D.toFixed(1)}\n` +
       `Script: ${locoState.scriptResult}\n` +
-      `Keys: WASD/Arrows Move | Shift Sprint | Z Walk | Q/Hold-U Jockey | Tab Switch | G View | B Kick | R Reset | V Follow | C Cam | P Pause`;
+      `Keys: WASD/Arrows Move | Shift (2x Knock-On) Sprint | Z Walk | Q/Hold-U Jockey | H Give Ball | Tab Switch | G View | B Kick | R Reset | V Follow | C Cam | P Pause`;
   }
 
   function destroy() {

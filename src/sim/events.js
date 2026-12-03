@@ -13,6 +13,35 @@ export const EVENT_TYPES = Object.freeze({
   PLAYER_SWITCHED: 8,
   DEBUG: 9,
   FOOTSTEP: 10,
+  POSSESSION_CHANGED: 11,
+  BALL_TOUCH: 12,
+  TRAP: 13,
+});
+
+/** @readonly */
+export const TOUCH_TYPES = Object.freeze({
+  DRIBBLE: 0,
+  TURN: 1,
+  KNOCKON: 2,
+  TRAP: 3,
+  DEFLECT: 4,
+  HOLD: 5,
+});
+
+/** @readonly */
+export const TRAP_TYPES = Object.freeze({
+  GROUND: 0,
+  THIGH: 1,
+  CHEST: 2,
+  POOR: 3,
+});
+
+/** @readonly */
+export const RELEASE_REASONS = Object.freeze({
+  TOO_FAR: 0,
+  TOO_HIGH: 1,
+  LOST_TO_OTHER: 2,
+  MANUAL: 3,
 });
 
 /** @type {Readonly<Record<number, string>>} */

@@ -176,6 +176,13 @@ export function stepPlayers(state, dt, tuning, geometry) {
   }
 
   for (let i = 0; i < count; i++) {
+    if (p.knockOnTimer[i] > 0) {
+      p.knockOnTimer[i] = Math.max(0, p.knockOnTimer[i] - dt);
+    }
+    if (p.knockOnCooldown[i] > 0) {
+      p.knockOnCooldown[i] = Math.max(0, p.knockOnCooldown[i] - dt);
+    }
+
     const slot = p.controlledBy[i];
     let dirX = 0;
     let dirZ = 0;
@@ -201,7 +208,11 @@ export function stepPlayers(state, dt, tuning, geometry) {
 
     const vSprintMax = computeVSprintMax(p.speedStat[i], cfg);
     const sMult = computeStaminaMult(p.stamina[i], cfg);
-    const vTop = vSprintMax * sMult;
+    const isPossessor = state.ball.possessor === i;
+    const hasKnockOn = p.knockOnTimer[i] > 0;
+    const dribbleMult = isPossessor && !hasKnockOn ? tuning.ballControl.dribbleSpeedMult : 1.0;
+    const accelMult = isPossessor && hasKnockOn ? tuning.ballControl.knockOnAccelBoost : 1.0;
+    const vTop = vSprintMax * sMult * dribbleMult;
 
     const i3 = i * 3;
     const isJockey = slot >= 0 && jockeyFlag === 1 && jockeyHasTarget === 1;
@@ -341,7 +352,7 @@ export function stepPlayers(state, dt, tuning, geometry) {
             const ratio = clamp(spd / vSprintMax, 0, 1);
             spd = Math.min(
               desired,
-              spd + cfg.accel0 * (1 - Math.pow(ratio, cfg.accelExponent)) * dt
+              spd + cfg.accel0 * accelMult * (1 - Math.pow(ratio, cfg.accelExponent)) * dt
             );
           } else if (desired < spd) {
             spd = Math.max(desired, spd - cfg.decelRelease * dt);
@@ -451,6 +462,13 @@ export function stepPlayers(state, dt, tuning, geometry) {
 
   // j) Stamina // spec 4.7
   for (let i = 0; i < count; i++) {
+    if (p.knockOnTimer[i] > 0) {
+      p.knockOnTimer[i] = Math.max(0, p.knockOnTimer[i] - dt);
+    }
+    if (p.knockOnCooldown[i] > 0) {
+      p.knockOnCooldown[i] = Math.max(0, p.knockOnCooldown[i] - dt);
+    }
+
     const slot = p.controlledBy[i];
     const isSprinting =
       p.locoState[i] === LOCO_STATES.SPRINT ||
@@ -515,7 +533,4 @@ export function stepPlayers(state, dt, tuning, geometry) {
       if ((contact & 2) !== 0) emit(state, EVENT_TYPES.FOOTSTEP, 1, curSpd, 0, 0, i);
     }
   }
-
-  // Clear one-tick edge bits
-  inp.pressed.fill(0);
 }

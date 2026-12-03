@@ -5,3 +5,7 @@
 - Dip preset (Phase 2, Test 10) is only meaningful above ~20 degrees launch angle; at 8 degrees the ball lands before 30 m. Test 10 launches from y = 10 m. Gameplay dip shots will use higher launch angles.
 - Stride frequency (spec 9.3 / 2.4): the spec's 2.2 and 3.1 steps/s anchors imply 2.4-2.7 m per step (a bounding gait). Replaced by stride-length-per-cycle anchors (full left-right cycle) calibrated from real clips.
 - TURN clips (90/180 L/R) are deferred: they bake hip yaw that would fight the sim-owned rotY. TURN is procedural lean/roll for now. Revisit with a yaw-stripping strategy.
+- Dribble separation (spec 2.4 step 4): spec says 1.8-2.4 m at sprint. With touches every second stride and calibrated rolling decel (about 1.6 m/s^2) the ball cannot drift away and return within one interval, so sprint separation is set by the touch aim distance (`touchDistanceAnchors`). Long separation is the knock-on burst.
+- Trap vs possession speed limits: spec 2.4 uses relative speed < 6 m/s for possession, but receiving passes needs up to ~28 m/s (spec 2.5 uses pass speed in the trap-quality formula). Implemented as two separate checks.
+- Rolling spin sign: spec 9.1.6 writes `omega = (v x y) |v|/r`; the sign used here is taken from the Phase 2 pure-roll condition in `ballPhysics.js`.
+- Mobile asset size: merged `character.glb` is 3.3 MB (budget raised to 4000 KB). Revisit with meshopt/Draco + KTX2 in Phase 13. Mixamo assets: do not redistribute the raw files; check Adobe's current terms.

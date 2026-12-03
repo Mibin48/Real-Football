@@ -11,6 +11,14 @@ import defaultAnim from './anim.json' with { type: 'json' };
  *     velHeadingRateJog: number,
  *     velHeadingRateSprint: number,
  *     jockeyBodyRate: number,
+ *   },
+ *   ballControlRad: {
+ *     facingCone: number,
+ *     noiseDirBase: number,
+ *     noiseDirSprintExtra: number,
+ *     noiseDirTurnExtra: number,
+ *     turnTouchAngle: number,
+ *     poorTrapAngle: number,
  *   }
  * }} TuningConfig
  */
@@ -37,6 +45,18 @@ const UNIT_INTERVAL_KEYS = new Set([
   'gamepadDeadzone',
   'lookAtNeckShare',
   'lookAtHeadShare',
+  'controlStatDefault',
+  'sprintTouchSpeedFraction',
+  'dribbleSpeedMult',
+  'trapEffectiveness',
+  'passSpeedFactor',
+  'pressureFactor',
+  'poorTrapQ',
+  'deflectRestitution',
+  'deflectCarry',
+  'shieldCarryShrink',
+  'turnTouchBallSpeedFraction',
+  'noiseDistFrac',
 ]);
 
 const NON_NEGATIVE_KEYS = new Set([
@@ -46,6 +66,12 @@ const NON_NEGATIVE_KEYS = new Set([
   'insidePostBiasDeg',
   'spinDecayAir',
   'magnusK',
+  'noiseDirDegBase',
+  'noiseDirDegSprintExtra',
+  'noiseDirDegTurnExtra',
+  'guidancePull',
+  'controlRadiusSprintExtra',
+  'releaseRadiusExtra',
 ]);
 
 /**
@@ -102,6 +128,36 @@ function validateFields(node, path) {
           throw new Error(`strideAnchors speeds must be strictly increasing (index ${k})`);
         }
         prevSpd = pair[0];
+      }
+      continue;
+    }
+    if (key === 'touchDistanceAnchors') {
+      if (!Array.isArray(val) || val.length === 0) {
+        throw new Error(`Invalid tuning value for "${fullPath}": expected non-empty array`);
+      }
+      let prevSpd = -Infinity;
+      for (let k = 0; k < val.length; k++) {
+        const pair = val[k];
+        if (
+          !Array.isArray(pair) ||
+          pair.length !== 2 ||
+          !Number.isFinite(pair[0]) ||
+          !Number.isFinite(pair[1]) ||
+          pair[0] < 0 ||
+          pair[1] <= 0
+        ) {
+          throw new Error(`Invalid touchDistanceAnchors entry at index ${k}`);
+        }
+        if (pair[0] <= prevSpd) {
+          throw new Error(`touchDistanceAnchors speeds must be strictly increasing (index ${k})`);
+        }
+        prevSpd = pair[0];
+      }
+      continue;
+    }
+    if (key === 'touchPhaseOffset') {
+      if (typeof val !== 'number' || !Number.isFinite(val) || val < -0.5 || val > 0.5) {
+        throw new Error(`Invalid tuning value for "${fullPath}": expected number in [-0.5, 0.5], got ${val}`);
       }
       continue;
     }
@@ -196,6 +252,14 @@ export function loadTuning(raw = defaultTuning, rawAnim = defaultAnim) {
     velHeadingRateJog: cloned.player.velHeadingRateJogDeg * degToRad,
     velHeadingRateSprint: cloned.player.velHeadingRateSprintDeg * degToRad,
     jockeyBodyRate: cloned.player.jockeyBodyRateDeg * degToRad,
+  };
+  cloned.ballControlRad = {
+    facingCone: cloned.ballControl.facingConeDeg * degToRad,
+    noiseDirBase: cloned.ballControl.noiseDirDegBase * degToRad,
+    noiseDirSprintExtra: cloned.ballControl.noiseDirDegSprintExtra * degToRad,
+    noiseDirTurnExtra: cloned.ballControl.noiseDirDegTurnExtra * degToRad,
+    turnTouchAngle: cloned.ballControl.turnTouchAngleDeg * degToRad,
+    poorTrapAngle: cloned.ballControl.poorTrapAngleDeg * degToRad,
   };
 
   return deepFreeze(cloned);

@@ -24,6 +24,8 @@ import { createCharacterView } from './render/characterView.js';
 import { createBallView } from './render/ballView.js';
 import { createBallLabView } from './render/ballLabView.js';
 import { createLocoLabView } from './render/locoLabView.js';
+import { createPossessionView } from './render/possessionView.js';
+import { serve } from './tools/serve.js';
 import { createEventLog } from './render/eventLog.js';
 import { createQualityManager } from './render/quality.js';
 import { createCameraRig } from './camera/cameraRig.js';
@@ -93,6 +95,12 @@ const liveSimTuning = {
   player: {
     ...tuning.player,
   },
+  ballControl: {
+    ...tuning.ballControl,
+  },
+  ballControlRad: {
+    ...tuning.ballControlRad,
+  },
 };
 
 let matchState = createMatchState(seed, tuning, pitchGeo);
@@ -107,6 +115,7 @@ const playersView = createPlayersView(gameScene.scene, matchState);
 const ballView = createBallView(gameScene.scene, tuning);
 const ballLabView = createBallLabView(gameScene.scene, tuning);
 const locoLabView = createLocoLabView(gameScene.scene, tuning);
+const possessionView = createPossessionView(gameScene.scene, liveSimTuning);
 const eventLog = createEventLog();
 
 const qualityManager = createQualityManager({
@@ -118,8 +127,36 @@ const qualityManager = createQualityManager({
 });
 
 const cameraRig = createCameraRig(gameScene.scene, canvas, tuning, pitchGeo, matchState);
-const deviceInput = createDeviceInput(tuning.input);
+const deviceInput = createDeviceInput({
+  ...tuning.input,
+  knockOnDoubleTapSeconds: tuning.ballControl.knockOnDoubleTapSeconds,
+});
 const skateMeter = createSkateMeter();
+
+const dribbleHudStats = {
+  sepNow: 0,
+  sepMean3s: 0,
+  sepMax3s: 0,
+  lastTouchType: -1,
+  lastTrapQ: 0,
+  lastTrapType: -1,
+};
+const SEP_WIN = 180;
+const sepHistory = new Float32Array(SEP_WIN);
+let sepHistHead = 0;
+let sepHistCount = 0;
+
+/** @param {import('./sim/events.js').SimEventSlot} slot */
+function onSimEventFanout(slot) {
+  ballLabView.onSimEvent(slot);
+  possessionView.onSimEvent(slot, matchState);
+  if (slot.type === EVENT_TYPES.BALL_TOUCH) {
+    dribbleHudStats.lastTouchType = slot.b;
+  } else if (slot.type === EVENT_TYPES.TRAP) {
+    dribbleHudStats.lastTrapQ = slot.a;
+    dribbleHudStats.lastTrapType = slot.j;
+  }
+}
 
 /** @type {Awaited<ReturnType<typeof createCharacterView>> | null} */
 let characterView = null;
@@ -378,13 +415,34 @@ const loop = createLoop({
     }
     const ctrlIdxHud = findControlledIndex(matchState);
     const ctrlSpd = ctrlIdxHud >= 0 ? matchState.players.speed[ctrlIdxHud] : 0;
+    if (ctrlIdxHud >= 0) {
+      const dx = matchState.ball.pos[0] - matchState.players.pos[ctrlIdxHud * 3];
+      const dz = matchState.ball.pos[2] - matchState.players.pos[ctrlIdxHud * 3 + 2];
+      const sep = Math.hypot(dx, dz);
+      dribbleHudStats.sepNow = sep;
+      if (!loop.isPaused()) {
+        sepHistory[sepHistHead] = sep;
+        sepHistHead = (sepHistHead + 1) % SEP_WIN;
+        if (sepHistCount < SEP_WIN) sepHistCount++;
+      }
+      let sum = 0;
+      let mx = 0;
+      for (let k = 0; k < sepHistCount; k++) {
+        const v = sepHistory[k];
+        sum += v;
+        if (v > mx) mx = v;
+      }
+      dribbleHudStats.sepMean3s = sepHistCount > 0 ? sum / sepHistCount : sep;
+      dribbleHudStats.sepMax3s = sepHistCount > 0 ? mx : sep;
+    }
     const animStats = characterView ? characterView.getAnimController().getHudStats() : defaultAnimStats;
     const skateStats = skateMeter.getStats(ctrlSpd);
 
     ballView.update(matchState, alpha);
-    eventLog.update(matchState, ballLabView.onSimEvent);
+    eventLog.update(matchState, onSimEventFanout);
     ballLabView.update(matchState, kickParams.azimuth, alpha);
     locoLabView.update(matchState, alpha);
+    possessionView.update(matchState, alpha, rawDt);
     cameraRig.update(matchState, alpha, rawDt, loop.isPaused());
     debugPanel.update(
       gameScene.engine.getFps(),
@@ -396,7 +454,8 @@ const loop = createLoop({
       labMetrics,
       animStats,
       skateStats,
-      frameMs
+      frameMs,
+      dribbleHudStats
     );
     gameScene.scene.render();
   },
@@ -414,8 +473,9 @@ function loadScenarioByIndex(index) {
   debugPanel.setSelectedScenarioIndex(index);
   playersView.update(matchState, 0);
   ballView.update(matchState, 0);
+  possessionView.update(matchState, 0, 0);
   cameraRig.snapToState(matchState, 0);
-  eventLog.update(matchState, ballLabView.onSimEvent);
+  eventLog.update(matchState, onSimEventFanout);
 }
 
 const debugPanel = createDebugPanel({
@@ -666,6 +726,88 @@ const debugPanel = createDebugPanel({
     const idx = findControlledIndex(matchState);
     if (idx >= 0) debugPanel.setControlledPlayerIndex(idx);
   },
+  onBallControlEnabledChange: (en) => {
+    liveSimTuning.ballControl.enabled = en;
+  },
+  onControlStatChange: (stat) => {
+    queuedSimActions.push(() => {
+      const idx = findControlledIndex(matchState);
+      if (idx >= 0) matchState.players.controlStat[idx] = stat;
+    });
+  },
+  onTouchPhaseOffsetChange: (off) => {
+    liveSimTuning.ballControl.touchPhaseOffset = off;
+  },
+  onTouchDistMultChange: (mult) => {
+    liveSimTuning.ballControl.touchDistanceAnchors = tuning.ballControl.touchDistanceAnchors.map(
+      ([s, d]) => [s, d * mult]
+    );
+  },
+  onDribbleNoiseToggle: (en) => {
+    if (en) {
+      liveSimTuning.ballControl.noiseDirDegBase = tuning.ballControl.noiseDirDegBase;
+      liveSimTuning.ballControl.noiseDirDegSprintExtra = tuning.ballControl.noiseDirDegSprintExtra;
+      liveSimTuning.ballControl.noiseDirDegTurnExtra = tuning.ballControl.noiseDirDegTurnExtra;
+      liveSimTuning.ballControl.noiseDistFrac = tuning.ballControl.noiseDistFrac;
+      liveSimTuning.ballControlRad = { ...tuning.ballControlRad };
+    } else {
+      liveSimTuning.ballControl.noiseDirDegBase = 0;
+      liveSimTuning.ballControl.noiseDirDegSprintExtra = 0;
+      liveSimTuning.ballControl.noiseDirDegTurnExtra = 0;
+      liveSimTuning.ballControl.noiseDistFrac = 0;
+      liveSimTuning.ballControlRad = {
+        ...liveSimTuning.ballControlRad,
+        noiseDirBase: 0,
+        noiseDirSprintExtra: 0,
+        noiseDirTurnExtra: 0,
+      };
+    }
+  },
+  onDribbleGuidanceToggle: (en) => {
+    liveSimTuning.ballControl.guidancePull = en ? tuning.ballControl.guidancePull : 0;
+  },
+  onGiveBall: () => {
+    queuedSimActions.push(() => {
+      const idx = findControlledIndex(matchState);
+      if (idx < 0) return;
+      const fx = Math.sin(matchState.players.rotY[idx]);
+      const fz = Math.cos(matchState.players.rotY[idx]);
+      const px = matchState.players.pos[idx * 3];
+      const pz = matchState.players.pos[idx * 3 + 2];
+      resetBall(
+        matchState,
+        liveSimTuning,
+        px + fx * liveSimTuning.ballControl.holdDistance,
+        pz + fz * liveSimTuning.ballControl.holdDistance
+      );
+      matchState.ball.possessor = idx;
+      syncPrevTransforms(matchState);
+    });
+  },
+  onReleaseBall: () => {
+    queuedSimActions.push(() => {
+      matchState.ball.possessor = -1;
+      matchState.ball.possessionTime = 0;
+      matchState.ball.releaseTimer = 0;
+    });
+  },
+  onServe: (kind) => {
+    queuedSimActions.push(() => {
+      const idx = findControlledIndex(matchState);
+      if (idx < 0) return;
+      if (kind === 'ground') serve(matchState, idx, 15, 0.15, 15, liveSimTuning);
+      else if (kind === 'thigh') serve(matchState, idx, 15, 0.7, 15, liveSimTuning);
+      else if (kind === 'chest') serve(matchState, idx, 15, 1.4, 15, liveSimTuning);
+      else if (kind === 'high') serve(matchState, idx, 15, 2.2, 15, liveSimTuning);
+      else if (kind === 'fast') serve(matchState, idx, 15, 0.15, 25, liveSimTuning);
+      else if (kind === 'poor') {
+        matchState.players.controlStat[idx] = 0.25;
+        serve(matchState, idx, 15, 0.15, 25, liveSimTuning);
+      }
+    });
+  },
+  onPossMarkersToggle: (v) => possessionView.setMarkersVisible(v),
+  onPossLineToggle: (v) => possessionView.setLineVisible(v),
 });
 
 function showPauseOverlay() {
@@ -699,6 +841,12 @@ window.addEventListener('keydown', (event) => {
   ) {
     event.preventDefault();
     resumeFromPause();
+    return;
+  }
+
+  if (!loop.isPaused() && (event.key === 'p' || event.key === 'P')) {
+    event.preventDefault();
+    showPauseOverlay();
     return;
   }
 
@@ -752,6 +900,26 @@ window.addEventListener('keydown', (event) => {
 
   if (event.key === 'r' || event.key === 'R') {
     queueResetBall();
+    return;
+  }
+
+  if (event.key === 'h' || event.key === 'H') {
+    queuedSimActions.push(() => {
+      const idx = findControlledIndex(matchState);
+      if (idx < 0) return;
+      const fx = Math.sin(matchState.players.rotY[idx]);
+      const fz = Math.cos(matchState.players.rotY[idx]);
+      const px = matchState.players.pos[idx * 3];
+      const pz = matchState.players.pos[idx * 3 + 2];
+      resetBall(
+        matchState,
+        liveSimTuning,
+        px + fx * liveSimTuning.ballControl.holdDistance,
+        pz + fz * liveSimTuning.ballControl.holdDistance
+      );
+      matchState.ball.possessor = idx;
+      syncPrevTransforms(matchState);
+    });
     return;
   }
 

@@ -76,6 +76,16 @@ export function createMatchState(seed, tuning, geometry) {
   const footContact = new Uint8Array(playerCount);
   const accelLong = new Float32Array(playerCount);
   const headingRate = new Float32Array(playerCount);
+  const touchStepCounter = new Uint8Array(playerCount);
+  const touchTimer = new Float32Array(playerCount);
+  const possessionLockout = new Float32Array(playerCount);
+  const actionLock = new Float32Array(playerCount);
+  const knockOnTimer = new Float32Array(playerCount);
+  const knockOnCooldown = new Float32Array(playerCount);
+  const deflectCooldown = new Float32Array(playerCount);
+  const controlStat = new Float32Array(playerCount);
+  const shieldSide = new Float32Array(playerCount);
+  const prevTouchPhaseIndex = new Int16Array(playerCount);
 
   for (let i = 0; i < 11; i++) {
     team[i] = 0;
@@ -89,6 +99,7 @@ export function createMatchState(seed, tuning, geometry) {
   }
   stamina.fill(1.0);
   speedStat.fill(tuning.player.defaultSpeedStat);
+  controlStat.fill(tuning.ballControl.controlStatDefault);
   controlledBy.fill(-1);
 
   getFormationPositions('4-4-2', 'A', geometry, pos, role, 0);
@@ -134,6 +145,10 @@ export function createMatchState(seed, tuning, geometry) {
       prevQuat: new Float64Array([0, 0, 0, 1]),
       lastTouchTeam: -1,
       lastTouchPlayer: -1,
+      lastTouchTick: -1,
+      possessor: -1,
+      possessionTime: 0,
+      releaseTimer: 0,
       goalLatched: 0,
       contact: 1,
       bounceCooldown: 0,
@@ -168,6 +183,16 @@ export function createMatchState(seed, tuning, geometry) {
       footContact,
       accelLong,
       headingRate,
+      touchStepCounter,
+      touchTimer,
+      possessionLockout,
+      actionLock,
+      knockOnTimer,
+      knockOnCooldown,
+      deflectCooldown,
+      controlStat,
+      shieldSide,
+      prevTouchPhaseIndex,
     },
     inputs: {
       moveX: new Float32Array(inputSlots),
@@ -221,6 +246,15 @@ export function resetPlayersLocomotion(state) {
   p.footContact.fill(0);
   p.accelLong.fill(0);
   p.headingRate.fill(0);
+  p.touchStepCounter.fill(0);
+  p.touchTimer.fill(0);
+  p.possessionLockout.fill(0);
+  p.actionLock.fill(0);
+  p.knockOnTimer.fill(0);
+  p.knockOnCooldown.fill(0);
+  p.deflectCooldown.fill(0);
+  p.shieldSide.fill(0);
+  p.prevTouchPhaseIndex.fill(0);
   clearInputs(state);
 }
 
@@ -257,6 +291,12 @@ export function resetBall(state, tuning, x = 0, z = 0) {
   b.bounceCount = 0;
   b.lastGoalSide = 0;
   b.netStretch = 0;
+  b.lastTouchTeam = -1;
+  b.lastTouchPlayer = -1;
+  b.lastTouchTick = -1;
+  b.possessor = -1;
+  b.possessionTime = 0;
+  b.releaseTimer = 0;
 }
 
 /**

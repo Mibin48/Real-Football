@@ -55,6 +55,22 @@ function setBallGroundPos(state, x, z, tuning) {
 }
 
 /**
+ * Park all 22 players outside the touchlines so they do not interfere with ball tests.
+ * @param {import('./state.js').MatchState} state
+ * @param {import('./PitchGeometry.js').PitchGeometry} geometry
+ */
+export function parkPlayers(state, geometry) {
+  const outsideZ = geometry.halfWidth + 5.0;
+  for (let i = 0; i < state.players.count; i++) {
+    const lane = i < 11 ? 0 : 1;
+    const idx = i % 11;
+    const x = -25 + idx * 5.0;
+    const z = outsideZ + lane * 2.0;
+    setPlayerPos(state, i, x, 0, z);
+  }
+}
+
+/**
  * @typedef {Object} ScenarioDef
  * @property {string} id
  * @property {string} label
@@ -276,6 +292,61 @@ export const SCENARIOS = [
       setBallGroundPos(state, 0.5, -2, tuning);
 
       finalizeScenario(state, 'offsideTrap', PHASES.OPEN_PLAY);
+    },
+  },
+  {
+    id: 'dribbleLab',
+    label: '9. Dribble Lab',
+    apply(state, geometry, tuning) {
+      resetToKickoffFormation(state, geometry);
+      parkPlayers(state, geometry);
+      setPlayerPos(state, 9, 0, 0, 0);
+      state.players.rotY[9] = TEAM_A_FACING_Y;
+      finalizeScenario(state, 'dribbleLab', PHASES.OPEN_PLAY);
+      setBallGroundPos(state, tuning.ballControl.holdDistance, 0, tuning);
+      state.ball.possessor = 9;
+      syncPrevTransforms(state);
+    },
+  },
+  {
+    id: 'dribbleShield',
+    label: '10. Dribble Shield',
+    apply(state, geometry, tuning) {
+      resetToKickoffFormation(state, geometry);
+      parkPlayers(state, geometry);
+      setPlayerPos(state, 9, 0, 0, 0);
+      state.players.rotY[9] = TEAM_A_FACING_Y;
+      // Team B defender 1.2 m to his right (+z) and 2 m ahead (+x)
+      setPlayerPos(state, 12, 2.0, 0, 1.2);
+      state.players.rotY[12] = TEAM_B_FACING_Y;
+      finalizeScenario(state, 'dribbleShield', PHASES.OPEN_PLAY);
+      setBallGroundPos(state, tuning.ballControl.holdDistance, 0, tuning);
+      state.ball.possessor = 9;
+      syncPrevTransforms(state);
+    },
+  },
+  {
+    id: 'trapLab',
+    label: '11. Trap Lab',
+    apply(state, geometry, tuning) {
+      resetToKickoffFormation(state, geometry);
+      parkPlayers(state, geometry);
+      setPlayerPos(state, 9, 0, 0, 0);
+      state.players.rotY[9] = TEAM_B_FACING_Y;
+      finalizeScenario(state, 'trapLab', PHASES.OPEN_PLAY);
+      setBallGroundPos(state, -15, 0, tuning);
+      syncPrevTransforms(state);
+    },
+  },
+  {
+    id: 'ballLabEmpty',
+    label: '12. Ball Lab (Empty)',
+    apply(state, geometry, tuning) {
+      resetToKickoffFormation(state, geometry);
+      parkPlayers(state, geometry);
+      finalizeScenario(state, 'ballLabEmpty', PHASES.OPEN_PLAY);
+      setBallGroundPos(state, 0, 0, tuning);
+      syncPrevTransforms(state);
     },
   },
 ];

@@ -6,6 +6,8 @@ export const SHOOT = 4;
 export const TACKLE = 8;
 export const SLIDE = 16;
 export const SWITCH = 32;
+/** Bit 64: sprint double-tap knock-on burst. */
+export const KNOCKON = 64;
 
 const NON_TACKLE_MASK = PASS | THROUGH | SHOOT | SLIDE | SWITCH;
 
@@ -127,14 +129,17 @@ export function mapGamepad(axes, buttons, inputCfg, out = { moveX: 0, moveY: 0, 
 }
 
 /**
- * Create a stateful pure input mapper handling edge latching and tackle tap vs hold.
- * @param {{ keyboardWalkScale: number, gamepadDeadzone: number, holdThresholdSeconds: number }} inputCfg
+ * Create a stateful pure input mapper handling edge latching, tackle tap vs hold, and sprint double-tap knock-on.
+ * @param {{ keyboardWalkScale: number, gamepadDeadzone: number, holdThresholdSeconds: number, knockOnDoubleTapSeconds?: number }} inputCfg
  */
 export function createInputMapper(inputCfg) {
   let prevNonTackleHeld = 0;
   let tackleWasDown = false;
   let tackleHoldTime = 0;
   let pendingPressed = 0;
+  let prevSprint = 0;
+  let sprintTapTimer = Infinity;
+  const doubleTapWindow = inputCfg.knockOnDoubleTapSeconds ?? 0.3;
 
   /** @type {InputSnapshot} */
   const kbSnap = { moveX: 0, moveY: 0, sprint: 0, jockey: 0, held: 0, pressed: 0 };
@@ -187,7 +192,20 @@ export function createInputMapper(inputCfg) {
     }
     tackleWasDown = tackleDown;
 
-    snapshot.sprint = kbSnap.sprint | gpSnap.sprint;
+    const sprintNow = kbSnap.sprint | gpSnap.sprint;
+    if (sprintNow === 1 && prevSprint === 0) {
+      if (sprintTapTimer <= doubleTapWindow) {
+        pendingPressed |= KNOCKON;
+        sprintTapTimer = Infinity;
+      } else {
+        sprintTapTimer = 0;
+      }
+    } else if (sprintTapTimer <= doubleTapWindow) {
+      sprintTapTimer += dt;
+    }
+    prevSprint = sprintNow;
+
+    snapshot.sprint = sprintNow;
     snapshot.jockey = (kbSnap.jockey | gpSnap.jockey | jockeyFromTackle) ? 1 : 0;
     snapshot.held = held;
     snapshot.pressed = pendingPressed;
@@ -210,6 +228,8 @@ export function createInputMapper(inputCfg) {
     tackleWasDown = false;
     tackleHoldTime = 0;
     pendingPressed = 0;
+    prevSprint = 0;
+    sprintTapTimer = Infinity;
     snapshot.moveX = 0;
     snapshot.moveY = 0;
     snapshot.sprint = 0;

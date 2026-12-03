@@ -6,6 +6,7 @@ const TYPED_ARRAY_CONSTRUCTORS = {
   Float32Array,
   Uint16Array,
   Uint8Array,
+  Int16Array,
   Int8Array,
 };
 
@@ -24,6 +25,7 @@ export function serializeState(value) {
     value instanceof Float32Array ||
     value instanceof Uint16Array ||
     value instanceof Uint8Array ||
+    value instanceof Int16Array ||
     value instanceof Int8Array
   ) {
     return {

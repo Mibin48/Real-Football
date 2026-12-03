@@ -13,7 +13,7 @@ const PREVENT_DEFAULT_CODES = new Set([
 /**
  * DOM keyboard + Gamepad API device sampler.
  * Produces normalized + world-space snapshots via pure inputMapping.js.
- * @param {{ keyboardWalkScale: number, gamepadDeadzone: number, holdThresholdSeconds: number }} inputCfg
+ * @param {{ keyboardWalkScale: number, gamepadDeadzone: number, holdThresholdSeconds: number, knockOnDoubleTapSeconds?: number }} inputCfg
  */
 export function createDeviceInput(inputCfg) {
   const keysDown = new Set();
