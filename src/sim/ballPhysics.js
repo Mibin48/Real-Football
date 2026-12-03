@@ -22,6 +22,84 @@ const _sweepHit = {
 };
 
 const _posVec = { x: 0, y: 0, z: 0 };
+const _airAccel = { x: 0, y: 0, z: 0 };
+
+/**
+ * Pure rolling deceleration magnitude (m/s^2) matching the integrator's ground rolling law
+ * including the 0.6 thin-shell rotational inertia factor.
+ * @param {number} speed
+ * @param {Readonly<import('../config/loadTuning.js').TuningConfig>} tuning
+ * @returns {number}
+ */
+export function rollingDecelAt(speed, tuning) {
+  const cfg = tuning.ball;
+  return 0.6 * (cfg.rollLinearDecel + cfg.rollExpDecay * speed);
+}
+
+/**
+ * Compute airborne acceleration (gravity + quadratic drag + clamped spin-ratio Magnus).
+ * Allocation-free.
+ * @param {Float64Array | { [n: number]: number }} vel
+ * @param {Float64Array | { [n: number]: number }} angVel
+ * @param {Readonly<import('../config/loadTuning.js').TuningConfig>} tuning
+ * @param {{ x: number, y: number, z: number }} out
+ */
+export function computeAirAccel(vel, angVel, tuning, out) {
+  const cfg = tuning.ball;
+  const r = cfg.radius;
+  const vx = vel[0];
+  const vy = vel[1];
+  const vz = vel[2];
+  const speed = Math.hypot(vx, vy, vz);
+
+  let ax = -cfg.dragK * speed * vx;
+  let ay = -cfg.gravity - cfg.dragK * speed * vy;
+  let az = -cfg.dragK * speed * vz;
+
+  const wx = angVel[0];
+  const wy = angVel[1];
+  const wz = angVel[2];
+  const wMag = Math.hypot(wx, wy, wz);
+  if (wMag >= 1e-6 && speed >= 1e-6) {
+    const wHatX = wx / wMag;
+    const wHatY = wy / wMag;
+    const wHatZ = wz / wMag;
+    const vHatX = vx / speed;
+    const vHatY = vy / speed;
+    const vHatZ = vz / speed;
+
+    const cx = wHatY * vHatZ - wHatZ * vHatY;
+    const cy = wHatZ * vHatX - wHatX * vHatZ;
+    const cz = wHatX * vHatY - wHatY * vHatX;
+
+    const lateMult =
+      cfg.magnusLateMult > 1.0
+        ? 1.0 + (cfg.magnusLateMult - 1.0) * Math.max(0, 1 - speed / 30)
+        : 1.0;
+    const magAccel =
+      cfg.magnusK *
+      lateMult *
+      ((wMag * r * speed) / (speed + cfg.magnusSpeedOffset));
+
+    let mx = magAccel * cx;
+    let my = magAccel * cy;
+    let mz = magAccel * cz;
+    const mLen = Math.hypot(mx, my, mz);
+    if (mLen > cfg.magnusMaxAccel) {
+      const clampScale = cfg.magnusMaxAccel / mLen;
+      mx *= clampScale;
+      my *= clampScale;
+      mz *= clampScale;
+    }
+    ax += mx;
+    ay += my;
+    az += mz;
+  }
+
+  out.x = ax;
+  out.y = ay;
+  out.z = az;
+}
 
 /**
  * Integrate ball quaternion orientation from world-space angular velocity over dt.
@@ -92,65 +170,12 @@ export function stepBall(state, dt, tuning, geometry) {
   for (let sIdx = 0; sIdx < substeps; sIdx++) {
     // a) Airborne vs b) Ground
     if (b.contact === 0) {
-      // Gravity // spec 2.1
-      vel[1] -= g * subDt;
-
-      const vx = vel[0];
-      const vy = vel[1];
-      const vz = vel[2];
-      const speed = Math.hypot(vx, vy, vz);
-
-      // Quadratic air drag: a_drag = -dragK * |v| * v // spec 2.1
-      let ax = -cfg.dragK * speed * vx;
-      let ay = -cfg.dragK * speed * vy;
-      let az = -cfg.dragK * speed * vz;
-
-      // Magnus (spin-ratio form) // spec 9.1.3
-      const wx = angVel[0];
-      const wy = angVel[1];
-      const wz = angVel[2];
-      const wMag = Math.hypot(wx, wy, wz);
-      if (wMag >= 1e-6 && speed >= 1e-6) {
-        const wHatX = wx / wMag;
-        const wHatY = wy / wMag;
-        const wHatZ = wz / wMag;
-        const vHatX = vx / speed;
-        const vHatY = vy / speed;
-        const vHatZ = vz / speed;
-
-        // cross(w_hat, v_hat)
-        const cx = wHatY * vHatZ - wHatZ * vHatY;
-        const cy = wHatZ * vHatX - wHatX * vHatZ;
-        const cz = wHatX * vHatY - wHatY * vHatX;
-
-        const lateMult =
-          cfg.magnusLateMult > 1.0
-            ? 1.0 + (cfg.magnusLateMult - 1.0) * Math.max(0, 1 - speed / 30)
-            : 1.0;
-        const magAccel =
-          cfg.magnusK *
-          lateMult *
-          ((wMag * r * speed) / (speed + cfg.magnusSpeedOffset));
-
-        let mx = magAccel * cx;
-        let my = magAccel * cy;
-        let mz = magAccel * cz;
-        const mLen = Math.hypot(mx, my, mz);
-        if (mLen > cfg.magnusMaxAccel) {
-          const clampScale = cfg.magnusMaxAccel / mLen;
-          mx *= clampScale;
-          my *= clampScale;
-          mz *= clampScale;
-        }
-        ax += mx;
-        ay += my;
-        az += mz;
-      }
+      computeAirAccel(vel, angVel, tuning, _airAccel);
 
       // Semi-implicit Euler // spec 2.1
-      vel[0] += ax * subDt;
-      vel[1] += ay * subDt;
-      vel[2] += az * subDt;
+      vel[0] += _airAccel.x * subDt;
+      vel[1] += _airAccel.y * subDt;
+      vel[2] += _airAccel.z * subDt;
 
       // Spin decay in air // spec 2.1
       const spinDecay = Math.exp(-cfg.spinDecayAir * subDt);

@@ -25,7 +25,16 @@ import { createBallView } from './render/ballView.js';
 import { createBallLabView } from './render/ballLabView.js';
 import { createLocoLabView } from './render/locoLabView.js';
 import { createPossessionView } from './render/possessionView.js';
+import { createPassView } from './render/passView.js';
 import { serve } from './tools/serve.js';
+import {
+  requestAction,
+  setPassingDebugFlags,
+  BTN_PASS,
+  BTN_THROUGH,
+  BTN_LOB,
+} from './sim/passing.js';
+import { applyRunnerLabIntents } from './tools/passScripts.js';
 import { createEventLog } from './render/eventLog.js';
 import { createQualityManager } from './render/quality.js';
 import { createCameraRig } from './camera/cameraRig.js';
@@ -101,6 +110,18 @@ const liveSimTuning = {
   ballControlRad: {
     ...tuning.ballControlRad,
   },
+  passing: {
+    ...tuning.passing,
+    assistLevels: { ...tuning.passing.assistLevels },
+    lead: { ...tuning.passing.lead },
+    corridor: { ...tuning.passing.corridor },
+    cross: { ...tuning.passing.cross },
+    receiver: { ...tuning.passing.receiver },
+  },
+  passingRad: {
+    ...tuning.passingRad,
+    assistCones: { ...tuning.passingRad.assistCones },
+  },
 };
 
 let matchState = createMatchState(seed, tuning, pitchGeo);
@@ -116,6 +137,7 @@ const ballView = createBallView(gameScene.scene, tuning);
 const ballLabView = createBallLabView(gameScene.scene, tuning);
 const locoLabView = createLocoLabView(gameScene.scene, tuning);
 const possessionView = createPossessionView(gameScene.scene, liveSimTuning);
+const passView = createPassView(gameScene.scene, liveSimTuning);
 const eventLog = createEventLog();
 
 const qualityManager = createQualityManager({
@@ -146,10 +168,13 @@ const sepHistory = new Float32Array(SEP_WIN);
 let sepHistHead = 0;
 let sepHistCount = 0;
 
+const runnerFlags = { diagonal: false, touchline: false };
+
 /** @param {import('./sim/events.js').SimEventSlot} slot */
 function onSimEventFanout(slot) {
   ballLabView.onSimEvent(slot);
   possessionView.onSimEvent(slot, matchState);
+  passView.onSimEvent(slot, matchState);
   if (slot.type === EVENT_TYPES.BALL_TOUCH) {
     dribbleHudStats.lastTouchType = slot.b;
   } else if (slot.type === EVENT_TYPES.TRAP) {
@@ -345,9 +370,11 @@ const loop = createLoop({
       inp.held[0] = latestSample.held;
       if (isFirstSubstepOfFrame) {
         inp.pressed[0] = deviceInput.consume();
+        inp.released[0] = deviceInput.consumeReleased();
         isFirstSubstepOfFrame = false;
       } else {
         inp.pressed[0] = 0;
+        inp.released[0] = 0;
       }
       if (inp.jockey[0] === 1) {
         inp.jockeyTargetX[0] = matchState.ball.pos[0];
@@ -362,6 +389,10 @@ const loop = createLoop({
       if (ctrlIdx >= 0) {
         matchState.players.stamina[ctrlIdx] = 1.0;
       }
+    }
+
+    if (matchState.scenario.id === 'runnerLab') {
+      applyRunnerLabIntents(matchState, runnerFlags.diagonal, runnerFlags.touchline);
     }
 
     physicsStep(matchState, dt, liveSimTuning, pitchGeo);
@@ -394,7 +425,7 @@ const loop = createLoop({
     }
   },
   onLogicStep(dt) {
-    logicStep(matchState, dt);
+    logicStep(matchState, dt, liveSimTuning, pitchGeo);
   },
   onRender(alpha) {
     const rawDt = (gameScene.engine.getDeltaTime() / 1000) * labOptions.timeScale;
@@ -443,6 +474,7 @@ const loop = createLoop({
     ballLabView.update(matchState, kickParams.azimuth, alpha);
     locoLabView.update(matchState, alpha);
     possessionView.update(matchState, alpha, rawDt);
+    passView.update(matchState, alpha, rawDt);
     cameraRig.update(matchState, alpha, rawDt, loop.isPaused());
     debugPanel.update(
       gameScene.engine.getFps(),
@@ -797,7 +829,7 @@ const debugPanel = createDebugPanel({
       if (idx < 0) return;
       if (kind === 'ground') serve(matchState, idx, 15, 0.15, 15, liveSimTuning);
       else if (kind === 'thigh') serve(matchState, idx, 15, 0.7, 15, liveSimTuning);
-      else if (kind === 'chest') serve(matchState, idx, 15, 1.4, 15, liveSimTuning);
+      else if (kind === 'chest') serve(matchState, idx, 15, 1.55, 15, liveSimTuning);
       else if (kind === 'high') serve(matchState, idx, 15, 2.2, 15, liveSimTuning);
       else if (kind === 'fast') serve(matchState, idx, 15, 0.15, 25, liveSimTuning);
       else if (kind === 'poor') {
@@ -808,6 +840,81 @@ const debugPanel = createDebugPanel({
   },
   onPossMarkersToggle: (v) => possessionView.setMarkersVisible(v),
   onPossLineToggle: (v) => possessionView.setLineVisible(v),
+  onAssistLevelChange: (lvl) => {
+    liveSimTuning.passing.assistLevel = lvl;
+  },
+  onThroughHoldModeChange: (mode) => {
+    liveSimTuning.passing.throughHoldMode = mode;
+  },
+  onChargeSecondsChange: (sec) => {
+    liveSimTuning.passing.chargeSeconds = sec;
+  },
+  onTapMaxSecondsChange: (sec) => {
+    liveSimTuning.passing.tapMaxSeconds = sec;
+  },
+  onPassStatChange: (stat) => {
+    queuedSimActions.push(() => {
+      const idx = findControlledIndex(matchState);
+      if (idx >= 0) matchState.players.passStat[idx] = stat;
+    });
+  },
+  onPassErrorMultChange: (mult) => {
+    setPassingDebugFlags({ errorMult: mult });
+  },
+  onReceiverLockChange: (v) => {
+    setPassingDebugFlags({ receiverLock: v });
+  },
+  onLaneAvoidChange: (v) => {
+    setPassingDebugFlags({ laneAvoidance: v });
+  },
+  onAutoSwitchChange: (v) => {
+    setPassingDebugFlags({ autoSwitch: v });
+  },
+  onPassVisToggle: (vis) => {
+    if (vis.rings !== undefined) passView.setShowRings(vis.rings);
+    if (vis.lines !== undefined) passView.setShowLines(vis.lines);
+    if (vis.landing !== undefined) passView.setShowLanding(vis.landing);
+  },
+  onExecutePassPreset: (preset) => {
+    queuedSimActions.push(() => {
+      const idx = findControlledIndex(matchState);
+      if (idx < 0) return;
+      if (preset === 'groundTap') requestAction(matchState, idx, BTN_PASS, 0.3, true, liveSimTuning, pitchGeo);
+      else if (preset === 'groundHold') requestAction(matchState, idx, BTN_PASS, 0.5, false, liveSimTuning, pitchGeo);
+      else if (preset === 'driven') requestAction(matchState, idx, BTN_PASS, 0.9, false, liveSimTuning, pitchGeo);
+      else if (preset === 'throughTap') requestAction(matchState, idx, BTN_THROUGH, 0.3, true, liveSimTuning, pitchGeo);
+      else if (preset === 'throughLoft') requestAction(matchState, idx, BTN_THROUGH, 0.6, false, liveSimTuning, pitchGeo);
+      else if (preset === 'lobTap') requestAction(matchState, idx, BTN_LOB, 0.3, true, liveSimTuning, pitchGeo);
+      else if (preset === 'lobHold') requestAction(matchState, idx, BTN_LOB, 0.6, false, liveSimTuning, pitchGeo);
+      else if (preset === 'crossNear') requestAction(matchState, idx, BTN_LOB, 0.3, true, liveSimTuning, pitchGeo, 0, 1);
+      else if (preset === 'crossSpot') requestAction(matchState, idx, BTN_LOB, 0.3, true, liveSimTuning, pitchGeo, 1, 0);
+      else if (preset === 'crossFar') requestAction(matchState, idx, BTN_LOB, 0.3, true, liveSimTuning, pitchGeo, 0, -1);
+    });
+  },
+  onClearPassActions: () => {
+    queuedSimActions.push(() => {
+      matchState.players.actionState.fill(0);
+      matchState.players.actionTimer.fill(0);
+      matchState.players.queuedButton.fill(0);
+      matchState.players.queuedTimer.fill(0);
+      matchState.players.intentX.fill(0);
+      matchState.players.intentZ.fill(0);
+      matchState.players.intentSprint.fill(0);
+      matchState.ball.intendedReceiver = -1;
+    });
+  },
+  onRunnerToggle: (flags) => {
+    if (flags.diagonal !== undefined) runnerFlags.diagonal = flags.diagonal;
+    if (flags.touchline !== undefined) runnerFlags.touchline = flags.touchline;
+  },
+  onOneTouchFeed: (kind) => {
+    queuedSimActions.push(() => {
+      const idx = findControlledIndex(matchState);
+      if (idx < 0) return;
+      if (kind === 'ground14') serve(matchState, idx, 12, 0.15, 14, liveSimTuning);
+      else if (kind === 'chest') serve(matchState, idx, 12, 1.5, 15, liveSimTuning);
+    });
+  },
 });
 
 function showPauseOverlay() {

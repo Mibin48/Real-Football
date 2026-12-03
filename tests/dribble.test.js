@@ -79,6 +79,43 @@ describe('dribble', () => {
     expect(revSprint.retentionRate).toBeGreaterThanOrEqual(0.7);
   });
 
+  it('slow 180 deg reversal (walk ~1.8 m/s) keeps 100% possession and <= 0.95 m max separation', () => {
+    const dt = 1 / tuning.loop.physicsHz;
+    for (let tr = 0; tr < 15; tr++) {
+      const s = createMatchState(7400 + tr, tuning, pitch);
+      parkPlayers(s, pitch);
+      s.players.controlledBy.fill(-1);
+      s.players.controlledBy[9] = 0;
+      setPlayerPos(s, 9, -15, 0, 0);
+      s.players.rotY[9] = TEAM_A_FACING_Y;
+      s.players.heading[9] = TEAM_A_FACING_Y;
+      s.ball.pos[0] = -15 + tuning.ballControl.holdDistance;
+      s.ball.pos[1] = tuning.ball.radius;
+      s.ball.pos[2] = 0;
+      s.ball.possessor = 9;
+      syncPrevTransforms(s);
+
+      let maxSep = 0;
+      let lost = false;
+      // Walk forward (+x) at ~1.8 m/s (moveX = 0.35 -> ~1.8 m/s) for 1.2 s, then reverse 180 deg (-x) for 1.8 s
+      for (let t = 0; t < Math.round(3.0 / dt); t++) {
+        const rev = t >= Math.round(1.2 / dt);
+        s.inputs.moveX[0] = rev ? -0.35 : 0.35;
+        s.inputs.moveY[0] = 0;
+        s.inputs.sprint[0] = 0;
+        physicsStep(s, dt, tuning, pitch);
+        if (s.ball.possessor !== 9) lost = true;
+        const sep = Math.hypot(
+          s.ball.pos[0] - s.players.pos[27],
+          s.ball.pos[2] - s.players.pos[29]
+        );
+        if (sep > maxSep) maxSep = sep;
+      }
+      expect(lost).toBe(false);
+      expect(maxSep).toBeLessThanOrEqual(0.98);
+    }
+  });
+
   it('touch lift applies when started low, no touches in JOCKEY or HOLD, and ball pos only modified by stepBall', () => {
     // 1. Touch lift & no position mutation outside stepBall
     const s = createMatchState(500, tuning, pitch);

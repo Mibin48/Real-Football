@@ -11,9 +11,18 @@ const tuning = loadTuning();
 const pitch = createPitchGeometry(tuning.pitch);
 
 describe('scenarios', () => {
-  it('defines 12 scenarios with valid, separated, deterministic placements and emits SCENARIO_LOADED', () => {
-    expect(SCENARIOS.length).toBe(12);
-    const parkedIds = new Set(['dribbleLab', 'dribbleShield', 'trapLab', 'ballLabEmpty']);
+  it('defines 16 scenarios with valid, separated, deterministic placements and emits SCENARIO_LOADED', () => {
+    expect(SCENARIOS.length).toBe(16);
+    const parkedIds = new Set([
+      'dribbleLab',
+      'dribbleShield',
+      'trapLab',
+      'ballLabEmpty',
+      'passLab',
+      'runnerLab',
+      'crossLab',
+      'oneTouchLab',
+    ]);
 
     const clampOut = { x: 0, y: 0, z: 0 };
 

@@ -31,6 +31,32 @@ export const LOCO_STATES = Object.freeze({
   JOCKEY: 5,
 });
 
+/** @readonly */
+export const ACTION_STATES = Object.freeze({
+  NONE: 0,
+  CHARGING: 1,
+  WINDUP: 2,
+  FOLLOW: 3,
+});
+
+/** @readonly */
+export const PASS_TYPES = Object.freeze({
+  NONE: 0,
+  GROUND: 1,
+  DRIVEN: 2,
+  LOFT: 3,
+  CROSS: 4,
+  THROUGH: 5,
+  THROUGH_LOFT: 6,
+});
+
+/** @readonly */
+export const TASKS = Object.freeze({
+  NONE: 0,
+  RECEIVE: 1,
+  SCRIPTED: 2,
+});
+
 /**
  * Facing convention: rotY = 0 faces +Z, heading theta gives (sin theta, cos theta).
  * Team A attacks +X -> rotY = +Math.PI / 2.
@@ -86,6 +112,26 @@ export function createMatchState(seed, tuning, geometry) {
   const controlStat = new Float32Array(playerCount);
   const shieldSide = new Float32Array(playerCount);
   const prevTouchPhaseIndex = new Int16Array(playerCount);
+  const actionState = new Uint8Array(playerCount);
+  const actionType = new Uint8Array(playerCount);
+  const actionTimer = new Float32Array(playerCount);
+  const chargeTime = new Float32Array(playerCount);
+  const chargeButton = new Uint8Array(playerCount);
+  const queuedType = new Uint8Array(playerCount);
+  const queuedTimer = new Float32Array(playerCount);
+  const queuedCharge = new Float32Array(playerCount);
+  const queuedButton = new Uint8Array(playerCount);
+  const coyoteTimer = new Float32Array(playerCount);
+  const pendingReceiver = new Int8Array(playerCount);
+  const oneTouch = new Uint8Array(playerCount);
+  const intentX = new Float32Array(playerCount);
+  const intentZ = new Float32Array(playerCount);
+  const intentSprint = new Uint8Array(playerCount);
+  const passStat = new Float32Array(playerCount);
+  const assistTarget = new Int8Array(playerCount);
+  const assistScore = new Float32Array(playerCount);
+  const receiveTimer = new Float32Array(playerCount);
+  const laneAvoidTimer = new Float32Array(playerCount);
 
   for (let i = 0; i < 11; i++) {
     team[i] = 0;
@@ -100,6 +146,9 @@ export function createMatchState(seed, tuning, geometry) {
   stamina.fill(1.0);
   speedStat.fill(tuning.player.defaultSpeedStat);
   controlStat.fill(tuning.ballControl.controlStatDefault);
+  passStat.fill(tuning.passing.passStatDefault);
+  pendingReceiver.fill(-1);
+  assistTarget.fill(-1);
   controlledBy.fill(-1);
 
   getFormationPositions('4-4-2', 'A', geometry, pos, role, 0);
@@ -149,6 +198,10 @@ export function createMatchState(seed, tuning, geometry) {
       possessor: -1,
       possessionTime: 0,
       releaseTimer: 0,
+      intendedReceiver: -1,
+      passerTeam: -1,
+      passFlightTimer: 0,
+      passType: 0,
       goalLatched: 0,
       contact: 1,
       bounceCooldown: 0,
@@ -193,6 +246,26 @@ export function createMatchState(seed, tuning, geometry) {
       controlStat,
       shieldSide,
       prevTouchPhaseIndex,
+      actionState,
+      actionType,
+      actionTimer,
+      chargeTime,
+      chargeButton,
+      queuedType,
+      queuedTimer,
+      queuedCharge,
+      queuedButton,
+      coyoteTimer,
+      pendingReceiver,
+      oneTouch,
+      intentX,
+      intentZ,
+      intentSprint,
+      passStat,
+      assistTarget,
+      assistScore,
+      receiveTimer,
+      laneAvoidTimer,
     },
     inputs: {
       moveX: new Float32Array(inputSlots),
@@ -201,6 +274,9 @@ export function createMatchState(seed, tuning, geometry) {
       jockey: new Uint8Array(inputSlots),
       held: new Uint16Array(inputSlots),
       pressed: new Uint16Array(inputSlots),
+      released: new Uint16Array(inputSlots),
+      dirX: new Float32Array(inputSlots),
+      dirZ: new Float32Array(inputSlots),
       jockeyTargetX: new Float32Array(inputSlots),
       jockeyTargetZ: new Float32Array(inputSlots),
       jockeyHasTarget: new Uint8Array(inputSlots),
@@ -222,6 +298,9 @@ export function clearInputs(state) {
   inp.jockey.fill(0);
   inp.held.fill(0);
   inp.pressed.fill(0);
+  inp.released.fill(0);
+  inp.dirX.fill(0);
+  inp.dirZ.fill(0);
   inp.jockeyTargetX.fill(0);
   inp.jockeyTargetZ.fill(0);
   inp.jockeyHasTarget.fill(0);
@@ -255,6 +334,26 @@ export function resetPlayersLocomotion(state) {
   p.deflectCooldown.fill(0);
   p.shieldSide.fill(0);
   p.prevTouchPhaseIndex.fill(0);
+  p.task.fill(TASKS.NONE);
+  p.actionState.fill(ACTION_STATES.NONE);
+  p.actionType.fill(PASS_TYPES.NONE);
+  p.actionTimer.fill(0);
+  p.chargeTime.fill(0);
+  p.chargeButton.fill(0);
+  p.queuedType.fill(0);
+  p.queuedTimer.fill(0);
+  p.queuedCharge.fill(0);
+  p.queuedButton.fill(0);
+  p.coyoteTimer.fill(0);
+  p.pendingReceiver.fill(-1);
+  p.oneTouch.fill(0);
+  p.intentX.fill(0);
+  p.intentZ.fill(0);
+  p.intentSprint.fill(0);
+  p.assistTarget.fill(-1);
+  p.assistScore.fill(0);
+  p.receiveTimer.fill(0);
+  p.laneAvoidTimer.fill(0);
   clearInputs(state);
 }
 
@@ -297,6 +396,10 @@ export function resetBall(state, tuning, x = 0, z = 0) {
   b.possessor = -1;
   b.possessionTime = 0;
   b.releaseTimer = 0;
+  b.intendedReceiver = -1;
+  b.passerTeam = -1;
+  b.passFlightTimer = 0;
+  b.passType = 0;
 }
 
 /**

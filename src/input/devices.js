@@ -68,6 +68,7 @@ export function createDeviceInput(inputCfg) {
     jockey: 0,
     held: 0,
     pressed: 0,
+    released: 0,
   };
 
   /**
@@ -94,6 +95,7 @@ export function createDeviceInput(inputCfg) {
     outSnapshot.jockey = snap.jockey;
     outSnapshot.held = snap.held;
     outSnapshot.pressed = snap.pressed;
+    outSnapshot.released = snap.released;
     return outSnapshot;
   }
 
@@ -107,6 +109,16 @@ export function createDeviceInput(inputCfg) {
     return p;
   }
 
+  /**
+   * Consume accumulated released edge bits.
+   * @returns {number}
+   */
+  function consumeReleased() {
+    const r = mapper.consumeReleased();
+    outSnapshot.released = 0;
+    return r;
+  }
+
   function dispose() {
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
@@ -117,6 +129,7 @@ export function createDeviceInput(inputCfg) {
   return {
     sample,
     consume,
+    consumeReleased,
     clearAll,
     dispose,
   };

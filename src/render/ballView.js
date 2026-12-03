@@ -64,7 +64,7 @@ export function createBallView(scene, tuning) {
   const qOut = new Quaternion(0, 0, 0, 1);
   ballMesh.rotationQuaternion = new Quaternion(0, 0, 0, 1);
 
-  let ballScale = 1.0;
+  let ballScale = 1.3;
   ballMesh.scaling.setAll(ballScale);
 
   /**

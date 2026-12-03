@@ -8,8 +8,10 @@ export const SLIDE = 16;
 export const SWITCH = 32;
 /** Bit 64: sprint double-tap knock-on burst. */
 export const KNOCKON = 64;
+/** Bit 128: lofted pass / cross (keyboard O, gamepad L3 / button 10). */
+export const LOB = 128;
 
-const NON_TACKLE_MASK = PASS | THROUGH | SHOOT | SLIDE | SWITCH;
+const NON_TACKLE_MASK = PASS | THROUGH | SHOOT | SLIDE | SWITCH | LOB;
 
 /**
  * @typedef {Object} InputSnapshot
@@ -19,6 +21,7 @@ const NON_TACKLE_MASK = PASS | THROUGH | SHOOT | SLIDE | SWITCH;
  * @property {number} jockey
  * @property {number} held
  * @property {number} pressed
+ * @property {number} released
  */
 
 /**
@@ -45,7 +48,7 @@ export function screenToWorld(moveX, moveY, viewYaw, out = { x: 0, z: 0 }) {
  * @param {InputSnapshot} [out]
  * @returns {InputSnapshot}
  */
-export function mapKeyboard(keysDown, inputCfg, out = { moveX: 0, moveY: 0, sprint: 0, jockey: 0, held: 0, pressed: 0 }) {
+export function mapKeyboard(keysDown, inputCfg, out = { moveX: 0, moveY: 0, sprint: 0, jockey: 0, held: 0, pressed: 0, released: 0 }) {
   const right = keysDown.has('KeyD') || keysDown.has('ArrowRight') ? 1 : 0;
   const left = keysDown.has('KeyA') || keysDown.has('ArrowLeft') ? 1 : 0;
   const up = keysDown.has('KeyW') || keysDown.has('ArrowUp') ? 1 : 0;
@@ -71,6 +74,7 @@ export function mapKeyboard(keysDown, inputCfg, out = { moveX: 0, moveY: 0, spri
   if (keysDown.has('KeyU')) held |= TACKLE;
   if (keysDown.has('KeyI')) held |= SLIDE;
   if (keysDown.has('Space')) held |= SWITCH;
+  if (keysDown.has('KeyO')) held |= LOB;
 
   out.moveX = mx;
   out.moveY = my;
@@ -78,6 +82,7 @@ export function mapKeyboard(keysDown, inputCfg, out = { moveX: 0, moveY: 0, spri
   out.jockey = keysDown.has('KeyQ') ? 1 : 0;
   out.held = held;
   out.pressed = 0;
+  out.released = 0;
   return out;
 }
 
@@ -90,7 +95,7 @@ export function mapKeyboard(keysDown, inputCfg, out = { moveX: 0, moveY: 0, spri
  * @param {InputSnapshot} [out]
  * @returns {InputSnapshot}
  */
-export function mapGamepad(axes, buttons, inputCfg, out = { moveX: 0, moveY: 0, sprint: 0, jockey: 0, held: 0, pressed: 0 }) {
+export function mapGamepad(axes, buttons, inputCfg, out = { moveX: 0, moveY: 0, sprint: 0, jockey: 0, held: 0, pressed: 0, released: 0 }) {
   let mx = 0;
   let my = 0;
   if (axes && axes.length >= 2) {
@@ -115,6 +120,8 @@ export function mapGamepad(axes, buttons, inputCfg, out = { moveX: 0, moveY: 0, 
     if (buttons[2]?.pressed) held |= TACKLE;
     if (buttons[4]?.pressed) held |= SLIDE;
     if (buttons[5]?.pressed) held |= SWITCH;
+    // Gamepad button 10 (L3) = LOB (placeholder)
+    if (buttons[10]?.pressed) held |= LOB;
     if (buttons[7]?.pressed || (buttons[7]?.value ?? 0) > 0.5) sprint = 1;
     if (buttons[6]?.pressed || (buttons[6]?.value ?? 0) > 0.5) jockey = 1;
   }
@@ -125,6 +132,7 @@ export function mapGamepad(axes, buttons, inputCfg, out = { moveX: 0, moveY: 0, 
   out.jockey = jockey;
   out.held = held;
   out.pressed = 0;
+  out.released = 0;
   return out;
 }
 
@@ -137,16 +145,17 @@ export function createInputMapper(inputCfg) {
   let tackleWasDown = false;
   let tackleHoldTime = 0;
   let pendingPressed = 0;
+  let pendingReleased = 0;
   let prevSprint = 0;
   let sprintTapTimer = Infinity;
   const doubleTapWindow = inputCfg.knockOnDoubleTapSeconds ?? 0.3;
 
   /** @type {InputSnapshot} */
-  const kbSnap = { moveX: 0, moveY: 0, sprint: 0, jockey: 0, held: 0, pressed: 0 };
+  const kbSnap = { moveX: 0, moveY: 0, sprint: 0, jockey: 0, held: 0, pressed: 0, released: 0 };
   /** @type {InputSnapshot} */
-  const gpSnap = { moveX: 0, moveY: 0, sprint: 0, jockey: 0, held: 0, pressed: 0 };
+  const gpSnap = { moveX: 0, moveY: 0, sprint: 0, jockey: 0, held: 0, pressed: 0, released: 0 };
   /** @type {InputSnapshot} */
-  const snapshot = { moveX: 0, moveY: 0, sprint: 0, jockey: 0, held: 0, pressed: 0 };
+  const snapshot = { moveX: 0, moveY: 0, sprint: 0, jockey: 0, held: 0, pressed: 0, released: 0 };
 
   /**
    * Update mapper with raw device state and elapsed `dt` seconds.
@@ -172,6 +181,7 @@ export function createInputMapper(inputCfg) {
     const held = kbSnap.held | gpSnap.held;
     const nonTackleHeld = held & NON_TACKLE_MASK;
     pendingPressed |= nonTackleHeld & ~prevNonTackleHeld;
+    pendingReleased |= prevNonTackleHeld & ~nonTackleHeld;
     prevNonTackleHeld = nonTackleHeld;
 
     const tackleDown = (held & TACKLE) !== 0;
@@ -209,11 +219,12 @@ export function createInputMapper(inputCfg) {
     snapshot.jockey = (kbSnap.jockey | gpSnap.jockey | jockeyFromTackle) ? 1 : 0;
     snapshot.held = held;
     snapshot.pressed = pendingPressed;
+    snapshot.released = pendingReleased;
     return snapshot;
   }
 
   /**
-   * Consume accumulated edge bits, returning them and clearing `pressed`.
+   * Consume accumulated pressed edge bits, returning them and clearing `pressed`.
    * @returns {number}
    */
   function consume() {
@@ -223,11 +234,23 @@ export function createInputMapper(inputCfg) {
     return p;
   }
 
+  /**
+   * Consume accumulated released edge bits, returning them and clearing `released`.
+   * @returns {number}
+   */
+  function consumeReleased() {
+    const r = pendingReleased;
+    pendingReleased = 0;
+    snapshot.released = 0;
+    return r;
+  }
+
   function reset() {
     prevNonTackleHeld = 0;
     tackleWasDown = false;
     tackleHoldTime = 0;
     pendingPressed = 0;
+    pendingReleased = 0;
     prevSprint = 0;
     sprintTapTimer = Infinity;
     snapshot.moveX = 0;
@@ -236,11 +259,13 @@ export function createInputMapper(inputCfg) {
     snapshot.jockey = 0;
     snapshot.held = 0;
     snapshot.pressed = 0;
+    snapshot.released = 0;
   }
 
   return {
     update,
     consume,
+    consumeReleased,
     reset,
     getSnapshot: () => snapshot,
   };

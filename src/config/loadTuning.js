@@ -19,6 +19,26 @@ import defaultAnim from './anim.json' with { type: 'json' };
  *     noiseDirTurnExtra: number,
  *     turnTouchAngle: number,
  *     poorTrapAngle: number,
+ *   },
+ *   passingRad: {
+ *     stretchError: number,
+ *     snapMax: number,
+ *     errorBase: number,
+ *     offAxisError: number,
+ *     offAxisThreshold: number,
+ *     offBalanceError: number,
+ *     pressureError: number,
+ *     oneTouchError: number,
+ *     errorMax: number,
+ *     neutralCone: number,
+ *     gkMaxCone: number,
+ *     drivenElev: number,
+ *     loftElevBase: number,
+ *     loftElevPerMeter: number,
+ *     loftElevMax: number,
+ *     crossElevMin: number,
+ *     crossElevMax: number,
+ *     assistCones: { high: number, medium: number, low: number, manual: number },
  *   }
  * }} TuningConfig
  */
@@ -57,6 +77,22 @@ const UNIT_INTERVAL_KEYS = new Set([
   'shieldCarryShrink',
   'turnTouchBallSpeedFraction',
   'noiseDistFrac',
+  'tapCharge',
+  'overchargeAt',
+  'actionSpeedMult',
+  'drivenMinCharge',
+  'openMin',
+  'wideFrac',
+  'progressMin',
+  'postZFrac',
+  'zoneStickThreshold',
+  'manualBreakout',
+  'hysteresis',
+  'passStatDefault',
+  'lambdaGround',
+  'lambdaThrough',
+  'alpha',
+  'overhitCharge',
 ]);
 
 const NON_NEGATIVE_KEYS = new Set([
@@ -72,6 +108,16 @@ const NON_NEGATIVE_KEYS = new Set([
   'guidancePull',
   'controlRadiusSprintExtra',
   'releaseRadiusExtra',
+  'coneDeg',
+  'drivenElevDeg',
+  'errorDegBase',
+  'offAxisErrorDeg',
+  'offBalanceErrorDeg',
+  'pressureErrorDeg',
+  'oneTouchErrorDeg',
+  'loftBackspin',
+  'sidespin',
+  'manual',
 ]);
 
 /**
@@ -260,6 +306,39 @@ export function loadTuning(raw = defaultTuning, rawAnim = defaultAnim) {
     noiseDirTurnExtra: cloned.ballControl.noiseDirDegTurnExtra * degToRad,
     turnTouchAngle: cloned.ballControl.turnTouchAngleDeg * degToRad,
     poorTrapAngle: cloned.ballControl.poorTrapAngleDeg * degToRad,
+  };
+
+  const ps = cloned.passing;
+  if (!ps || !['high', 'medium', 'low', 'manual'].includes(ps.assistLevel)) {
+    throw new Error(`Invalid passing.assistLevel: ${ps?.assistLevel}`);
+  }
+  if (!['loft', 'ground'].includes(ps.throughHoldMode)) {
+    throw new Error(`Invalid passing.throughHoldMode: ${ps?.throughHoldMode}`);
+  }
+  cloned.passingRad = {
+    stretchError: ps.stretchErrorDeg * degToRad,
+    snapMax: ps.snapMaxDeg * degToRad,
+    errorBase: ps.errorDegBase * degToRad,
+    offAxisError: ps.offAxisErrorDeg * degToRad,
+    offAxisThreshold: ps.offAxisThresholdDeg * degToRad,
+    offBalanceError: ps.offBalanceErrorDeg * degToRad,
+    pressureError: ps.pressureErrorDeg * degToRad,
+    oneTouchError: ps.oneTouchErrorDeg * degToRad,
+    errorMax: ps.errorMaxDeg * degToRad,
+    neutralCone: ps.neutralConeDeg * degToRad,
+    gkMaxCone: ps.gkMaxConeDeg * degToRad,
+    drivenElev: ps.drivenElevDeg * degToRad,
+    loftElevBase: ps.loftElevBaseDeg * degToRad,
+    loftElevPerMeter: ps.loftElevPerMeterDeg * degToRad,
+    loftElevMax: ps.loftElevMaxDeg * degToRad,
+    crossElevMin: ps.cross.elevMinDeg * degToRad,
+    crossElevMax: ps.cross.elevMaxDeg * degToRad,
+    assistCones: {
+      high: ps.assistLevels.high.coneDeg * degToRad,
+      medium: ps.assistLevels.medium.coneDeg * degToRad,
+      low: ps.assistLevels.low.coneDeg * degToRad,
+      manual: ps.assistLevels.manual.coneDeg * degToRad,
+    },
   };
 
   return deepFreeze(cloned);

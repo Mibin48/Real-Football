@@ -16,6 +16,17 @@ export const EVENT_TYPES = Object.freeze({
   POSSESSION_CHANGED: 11,
   BALL_TOUCH: 12,
   TRAP: 13,
+  PASS_STARTED: 14,
+  PASS_KICKED: 15,
+  RECEIVE_STARTED: 16,
+  PASS_CANCELLED: 17,
+});
+
+/** @readonly */
+export const PASS_CANCEL_REASONS = Object.freeze({
+  TOO_FAR: 0,
+  LOST_BALL: 1,
+  INTERRUPTED: 2,
 });
 
 /** @readonly */

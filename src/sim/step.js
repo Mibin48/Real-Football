@@ -1,6 +1,7 @@
 // @ts-check
 import { syncPrevTransforms } from './state.js';
 import { stepBall } from './ballPhysics.js';
+import { stepActions, stepPassingLogic } from './passing.js';
 import { stepBallControl } from './ballControl.js';
 import { stepPlayers } from './locomotion.js';
 
@@ -19,19 +20,25 @@ export function physicsStep(state, dt, tuning, geometry) {
   state.meta.simTime = state.meta.tick / tuning.loop.physicsHz;
 
   stepPlayers(state, dt, tuning, geometry);
+  stepActions(state, dt, tuning, geometry);
   stepBallControl(state, dt, tuning, geometry);
   stepBall(state, dt, tuning, geometry);
 
   // Clear one-tick input edge bits at the end of the physics tick
   state.inputs.pressed.fill(0);
+  state.inputs.released.fill(0);
 }
 
 /**
- * Advance simulation logic (AI / tactical decisions) by one fixed logic timestep `dt`.
- * Placeholder for future phases.
+ * Advance simulation logic (30 Hz passing preview assist & receiver steering).
  * @param {import('./state.js').MatchState} state
  * @param {number} _dt
+ * @param {Readonly<import('../config/loadTuning.js').TuningConfig>} [tuning]
+ * @param {import('./PitchGeometry.js').PitchGeometry} [geometry]
  */
-export function logicStep(state, _dt) {
+export function logicStep(state, _dt, tuning, geometry) {
   state.meta.logicTick++;
+  if (tuning && geometry) {
+    stepPassingLogic(state, tuning, geometry);
+  }
 }

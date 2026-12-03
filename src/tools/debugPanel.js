@@ -1,14 +1,18 @@
 // @ts-check
 import GUI from 'lil-gui';
 import { EVENT_TYPES } from '../sim/events.js';
-import { LOCO_STATES } from '../sim/state.js';
+import { LOCO_STATES, ACTION_STATES, PASS_TYPES } from '../sim/state.js';
 import { computeStaminaMult, computeVSprintMax, strideLengthAt, cyclesPerSecondAt } from '../sim/locomotion.js';
 import { computeTouchInterval } from '../sim/dribbleMath.js';
+import { computeCharge } from '../sim/passMath.js';
+import { getLastKickTelemetry } from '../sim/passing.js';
 import ballPresets from '../config/ballPresets.json' with { type: 'json' };
 
 const LOCO_STATE_NAMES = ['IDLE', 'WALK', 'JOG', 'SPRINT', 'TURN', 'JOCKEY'];
 const TOUCH_TYPE_NAMES = ['DRIBBLE', 'TURN', 'KNOCKON', 'TRAP', 'DEFLECT', 'HOLD'];
 const TRAP_TYPE_NAMES = ['GROUND', 'THIGH', 'CHEST', 'POOR'];
+const ACTION_STATE_NAMES = ['NONE', 'CHARGING', 'WINDUP', 'FOLLOW'];
+const PASS_TYPE_NAMES = ['NONE', 'GROUND', 'DRIVEN', 'LOFT', 'CROSS', 'THROUGH', 'THROUGH_LOFT'];
 
 /**
  * @typedef {Object} KickParams
@@ -85,6 +89,20 @@ const TRAP_TYPE_NAMES = ['GROUND', 'THIGH', 'CHEST', 'POOR'];
  * @property {(kind: 'ground' | 'thigh' | 'chest' | 'high' | 'fast' | 'poor') => void} onServe
  * @property {(v: boolean) => void} onPossMarkersToggle
  * @property {(v: boolean) => void} onPossLineToggle
+ * @property {(lvl: 'high' | 'medium' | 'low' | 'manual') => void} onAssistLevelChange
+ * @property {(mode: 'loft' | 'ground') => void} onThroughHoldModeChange
+ * @property {(sec: number) => void} onChargeSecondsChange
+ * @property {(sec: number) => void} onTapMaxSecondsChange
+ * @property {(stat: number) => void} onPassStatChange
+ * @property {(mult: number) => void} onPassErrorMultChange
+ * @property {(v: boolean) => void} onReceiverLockChange
+ * @property {(v: boolean) => void} onLaneAvoidChange
+ * @property {(v: boolean) => void} onAutoSwitchChange
+ * @property {(vis: { rings?: boolean, lines?: boolean, landing?: boolean }) => void} onPassVisToggle
+ * @property {(preset: string) => void} onExecutePassPreset
+ * @property {() => void} onClearPassActions
+ * @property {(flags: { diagonal?: boolean, touchline?: boolean }) => void} onRunnerToggle
+ * @property {(kind: 'ground14' | 'chest') => void} onOneTouchFeed
  */
 
 /**
@@ -147,6 +165,20 @@ export function createDebugPanel({
   onServe,
   onPossMarkersToggle,
   onPossLineToggle,
+  onAssistLevelChange,
+  onThroughHoldModeChange,
+  onChargeSecondsChange,
+  onTapMaxSecondsChange,
+  onPassStatChange,
+  onPassErrorMultChange,
+  onReceiverLockChange,
+  onLaneAvoidChange,
+  onAutoSwitchChange,
+  onPassVisToggle,
+  onExecutePassPreset,
+  onClearPassActions,
+  onRunnerToggle,
+  onOneTouchFeed,
 }) {
   const hudEl = document.createElement('div');
   hudEl.id = 'debug-hud';
@@ -478,6 +510,52 @@ export function createDebugPanel({
     .onChange((/** @type {boolean} */ v) => onPossLineToggle(v));
   dribbleFolder.close();
 
+  const passFolder = gui.addFolder('Passing');
+  const passGuiState = {
+    assistLevel: tuning.passing.assistLevel,
+    throughHoldMode: tuning.passing.throughHoldMode,
+    chargeSeconds: tuning.passing.chargeSeconds,
+    tapMaxSeconds: tuning.passing.tapMaxSeconds,
+    passStat: tuning.passing.passStatDefault,
+    errorMult: 1.0,
+    receiverLock: true,
+    laneAvoidance: true,
+    autoSwitch: true,
+    rings: true,
+    lines: true,
+    landing: true,
+    diagRunner: false,
+    touchRunner: false,
+  };
+  passFolder.add(passGuiState, 'assistLevel', ['high', 'medium', 'low', 'manual']).name('Assist level').onChange((/** @type {any} */ v) => onAssistLevelChange(v));
+  passFolder.add(passGuiState, 'throughHoldMode', ['loft', 'ground']).name('Through hold mode').onChange((/** @type {any} */ v) => onThroughHoldModeChange(v));
+  passFolder.add(passGuiState, 'chargeSeconds', 0.25, 1.5, 0.05).name('Charge seconds').onChange((/** @type {number} */ v) => onChargeSecondsChange(v));
+  passFolder.add(passGuiState, 'tapMaxSeconds', 0.05, 0.3, 0.01).name('Tap max (s)').onChange((/** @type {number} */ v) => onTapMaxSecondsChange(v));
+  passFolder.add(passGuiState, 'passStat', 0.1, 1.0, 0.05).name('Pass stat').onChange((/** @type {number} */ v) => onPassStatChange(v));
+  passFolder.add(passGuiState, 'errorMult', 0, 2, 0.1).name('Error mult (0=off)').onChange((/** @type {number} */ v) => onPassErrorMultChange(v));
+  passFolder.add(passGuiState, 'receiverLock').name('Receiver lock').onChange((/** @type {boolean} */ v) => onReceiverLockChange(v));
+  passFolder.add(passGuiState, 'laneAvoidance').name('Lane avoidance').onChange((/** @type {boolean} */ v) => onLaneAvoidChange(v));
+  passFolder.add(passGuiState, 'autoSwitch').name('Auto switch').onChange((/** @type {boolean} */ v) => onAutoSwitchChange(v));
+  passFolder.add(passGuiState, 'rings').name('Show pass rings').onChange((/** @type {boolean} */ v) => onPassVisToggle({ rings: v }));
+  passFolder.add(passGuiState, 'lines').name('Show lane line').onChange((/** @type {boolean} */ v) => onPassVisToggle({ lines: v }));
+  passFolder.add(passGuiState, 'landing').name('Show landing').onChange((/** @type {boolean} */ v) => onPassVisToggle({ landing: v }));
+  passFolder.add(passGuiState, 'diagRunner').name('Scripted runner (T2)').onChange((/** @type {boolean} */ v) => onRunnerToggle({ diagonal: v }));
+  passFolder.add(passGuiState, 'touchRunner').name('Touchline runner').onChange((/** @type {boolean} */ v) => onRunnerToggle({ touchline: v }));
+  passFolder.add({ fn: () => onOneTouchFeed('ground14') }, 'fn').name('Feed: Ground 14m/s');
+  passFolder.add({ fn: () => onOneTouchFeed('chest') }, 'fn').name('Feed: Chest');
+  passFolder.add({ fn: () => onExecutePassPreset('groundTap') }, 'fn').name('Exec: Ground tap');
+  passFolder.add({ fn: () => onExecutePassPreset('groundHold') }, 'fn').name('Exec: Ground hold 0.5');
+  passFolder.add({ fn: () => onExecutePassPreset('driven') }, 'fn').name('Exec: Driven 0.9');
+  passFolder.add({ fn: () => onExecutePassPreset('throughTap') }, 'fn').name('Exec: Through tap');
+  passFolder.add({ fn: () => onExecutePassPreset('throughLoft') }, 'fn').name('Exec: Through loft 0.6');
+  passFolder.add({ fn: () => onExecutePassPreset('lobTap') }, 'fn').name('Exec: Lob tap');
+  passFolder.add({ fn: () => onExecutePassPreset('lobHold') }, 'fn').name('Exec: Lob hold 0.6');
+  passFolder.add({ fn: () => onExecutePassPreset('crossNear') }, 'fn').name('Exec: Cross near');
+  passFolder.add({ fn: () => onExecutePassPreset('crossSpot') }, 'fn').name('Exec: Cross spot');
+  passFolder.add({ fn: () => onExecutePassPreset('crossFar') }, 'fn').name('Exec: Cross far');
+  passFolder.add({ fn: () => onClearPassActions() }, 'fn').name('Clear actions');
+  passFolder.close();
+
   function syncKickDisplays() {
     cSpeed.updateDisplay();
     cEl.updateDisplay();
@@ -572,7 +650,19 @@ export function createDebugPanel({
         `Stride: ph=${p.stridePhase[ctrlIdx].toFixed(2)} cps=${cps.toFixed(2)} len=${sLen.toFixed(2)}m | W:[I${animStats.wIdle.toFixed(2)} W${animStats.wWalk.toFixed(2)} J${animStats.wJog.toFixed(2)} S${animStats.wSprint.toFixed(2)}]\n` +
         `Lean: P=${(animStats.leanPitch * 57.3).toFixed(1)}d R=${(animStats.leanRoll * 57.3).toFixed(1)}d | Skate: L=${skateStats.skateL.toFixed(2)} R=${skateStats.skateR.toFixed(2)} (${skateStats.skatePct.toFixed(1)}%)\n` +
         `Poss: #${state.ball.possessor} (${state.ball.possessionTime.toFixed(2)}s) | Sep: ${dribbleStats.sepNow.toFixed(2)}m (3s avg ${dribbleStats.sepMean3s.toFixed(2)} max ${dribbleStats.sepMax3s.toFixed(2)}) | Touches: ${p.touchStepCounter[ctrlIdx]} next=${Math.max(0, tNext).toFixed(2)}s\n` +
-        `Touch: ${touchName} | Trap: q=${dribbleStats.lastTrapQ.toFixed(2)} (${trapName}) | Ctrl=${p.controlStat[ctrlIdx].toFixed(2)} Lock=${p.possessionLockout[ctrlIdx].toFixed(2)}/${p.actionLock[ctrlIdx].toFixed(2)} Shield=${p.shieldSide[ctrlIdx]} KO=${p.knockOnTimer[ctrlIdx].toFixed(2)}/${p.knockOnCooldown[ctrlIdx].toFixed(2)}`;
+        `Touch: ${touchName} | Trap: q=${dribbleStats.lastTrapQ.toFixed(2)} (${trapName}) | Ctrl=${p.controlStat[ctrlIdx].toFixed(2)} Lock=${p.possessionLockout[ctrlIdx].toFixed(2)}/${p.actionLock[ctrlIdx].toFixed(2)} Shield=${p.shieldSide[ctrlIdx]} KO=${p.knockOnTimer[ctrlIdx].toFixed(2)}/${p.knockOnCooldown[ctrlIdx].toFixed(2)}\n` +
+        (() => {
+          const tel = getLastKickTelemetry();
+          const aName = ACTION_STATE_NAMES[p.actionState[ctrlIdx]] ?? 'NONE';
+          const cVal = p.actionState[ctrlIdx] === ACTION_STATES.CHARGING ? computeCharge(p.chargeTime[ctrlIdx], tuning.passing) : p.queuedCharge[ctrlIdx];
+          const pName = PASS_TYPE_NAMES[tel.passType] ?? 'NONE';
+          const barFill = Math.round(cVal * 10);
+          const bar = '[' + '#'.repeat(barFill) + '-'.repeat(10 - barFill) + ']';
+          return (
+            `Pass: ${aName}(${p.actionTimer[ctrlIdx].toFixed(2)}s) btn=${p.chargeButton[ctrlIdx]} c=${cVal.toFixed(2)} ${bar} | Last=${pName} spd=${tel.speed.toFixed(1)} el=${tel.elevDeg.toFixed(1)}d sig=${tel.sigmaDeg.toFixed(1)}d\n` +
+            `Assist: ${tuning.passing.assistLevel} tgt=#${p.assistTarget[ctrlIdx]} sc=${p.assistScore[ctrlIdx].toFixed(2)} open=${tel.openness.toFixed(2)} | Q=${p.queuedButton[ctrlIdx]}(${p.queuedTimer[ctrlIdx].toFixed(2)}s) 1T=${p.oneTouch[ctrlIdx]} Coy=${p.coyoteTimer[ctrlIdx].toFixed(2)}s | Recv=#${state.ball.intendedReceiver} t=${state.ball.passFlightTimer.toFixed(2)}s`
+          );
+        })();
     }
 
     const b = state.ball;
@@ -586,7 +676,7 @@ export function createDebugPanel({
       `${playerLine}\n` +
       `Ball: ${ballStateStr} spd=${bSpeed.toFixed(1)} Fwd=${metrics.forwardDist.toFixed(1)}m | Cam: ${camHud.mode}/${camHud.followMode} D=${camHud.D.toFixed(1)}\n` +
       `Script: ${locoState.scriptResult}\n` +
-      `Keys: WASD/Arrows Move | Shift (2x Knock-On) Sprint | Z Walk | Q/Hold-U Jockey | H Give Ball | Tab Switch | G View | B Kick | R Reset | V Follow | C Cam | P Pause`;
+      `Keys: WASD/Arrows Move | J Pass | K Through | O Lob | Shift (2x Knock-On) Sprint | Z Walk | Q/Hold-U Jockey | H Give Ball | Tab Switch | G View | B Kick | R Reset | V Follow | C Cam | P Pause`;
   }
 
   function destroy() {

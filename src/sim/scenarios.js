@@ -349,4 +349,112 @@ export const SCENARIOS = [
       syncPrevTransforms(state);
     },
   },
+  {
+    id: 'passLab',
+    label: '13. Pass Lab',
+    apply(state, geometry, tuning) {
+      resetToKickoffFormation(state, geometry);
+      parkPlayers(state, geometry);
+      state.players.controlledBy.fill(-1);
+      state.players.controlledBy[9] = 0;
+      setPlayerPos(state, 9, 0, 0, 0);
+      state.players.rotY[9] = TEAM_A_FACING_Y;
+
+      // Teammates: T1 (15m ahead, 8m right), T2 (left edge of center circle), T3 (6m behind, 5m left), T4 (right touchline 25m ahead)
+      setPlayerPos(state, 10, 15, 0, 8);
+      state.players.rotY[10] = TEAM_A_FACING_Y;
+      setPlayerPos(state, 8, 0, 0, -geometry.centerCircleRadius);
+      state.players.rotY[8] = TEAM_A_FACING_Y;
+      setPlayerPos(state, 7, -6, 0, -5);
+      state.players.rotY[7] = TEAM_A_FACING_Y;
+      setPlayerPos(state, 6, 25, 0, geometry.halfWidth - 3);
+      state.players.rotY[6] = TEAM_A_FACING_Y;
+
+      // Two Team B defenders near lanes to T1 and T4
+      setPlayerPos(state, 12, 8, 0, 3.5);
+      state.players.rotY[12] = TEAM_B_FACING_Y;
+      setPlayerPos(state, 13, 14, 0, 17);
+      state.players.rotY[13] = TEAM_B_FACING_Y;
+
+      finalizeScenario(state, 'passLab', PHASES.OPEN_PLAY);
+      setBallGroundPos(state, tuning.ballControl.holdDistance, 0, tuning);
+      state.ball.possessor = 9;
+      syncPrevTransforms(state);
+    },
+  },
+  {
+    id: 'runnerLab',
+    label: '14. Runner Lab',
+    apply(state, geometry, tuning) {
+      resetToKickoffFormation(state, geometry);
+      parkPlayers(state, geometry);
+      state.players.controlledBy.fill(-1);
+      state.players.controlledBy[9] = 0;
+      setPlayerPos(state, 9, 0, 0, 0);
+      state.players.rotY[9] = TEAM_A_FACING_Y;
+
+      setPlayerPos(state, 10, 15, 0, 8);
+      setPlayerPos(state, 8, 0, 0, -geometry.centerCircleRadius);
+      setPlayerPos(state, 7, -6, 0, -5);
+      setPlayerPos(state, 6, 25, 0, geometry.halfWidth - 3);
+      setPlayerPos(state, 12, 8, 0, 3.5);
+      setPlayerPos(state, 13, 14, 0, 17);
+
+      finalizeScenario(state, 'runnerLab', PHASES.OPEN_PLAY);
+      setBallGroundPos(state, tuning.ballControl.holdDistance, 0, tuning);
+      state.ball.possessor = 9;
+      syncPrevTransforms(state);
+    },
+  },
+  {
+    id: 'crossLab',
+    label: '15. Cross Lab',
+    apply(state, geometry, tuning) {
+      resetToKickoffFormation(state, geometry);
+      parkPlayers(state, geometry);
+      state.players.controlledBy.fill(-1);
+      state.players.controlledBy[9] = 0;
+      const goalB = geometry.getGoalCenter('B');
+      const wx = geometry.halfLength * 0.75;
+      const wz = geometry.halfWidth * 0.8;
+      setPlayerPos(state, 9, wx, 0, wz);
+      state.players.rotY[9] = TEAM_A_FACING_Y;
+
+      // Teammates near post, penalty spot, far post
+      const pen = geometry.getPenaltySpot('B');
+      setPlayerPos(state, 10, goalB.x - 4.0, 0, geometry.halfGoalWidth * 0.9);
+      setPlayerPos(state, 8, pen.x, 0, 0);
+      setPlayerPos(state, 7, goalB.x - 5.0, 0, -geometry.halfGoalWidth * 0.9);
+
+      // Two B defenders in box + B GK on line
+      setPlayerPos(state, 12, pen.x - 1.5, 0, 2.5);
+      setPlayerPos(state, 13, pen.x + 1.0, 0, -2.5);
+      setPlayerPos(state, 11, goalB.x - 0.5, 0, 0);
+
+      finalizeScenario(state, 'crossLab', PHASES.OPEN_PLAY);
+      setBallGroundPos(state, wx + tuning.ballControl.holdDistance, wz, tuning);
+      state.ball.possessor = 9;
+      syncPrevTransforms(state);
+    },
+  },
+  {
+    id: 'oneTouchLab',
+    label: '16. One-Touch Lab',
+    apply(state, geometry, tuning) {
+      resetToKickoffFormation(state, geometry);
+      parkPlayers(state, geometry);
+      state.players.controlledBy.fill(-1);
+      state.players.controlledBy[9] = 0;
+      setPlayerPos(state, 9, 0, 0, 0);
+      state.players.rotY[9] = TEAM_B_FACING_Y;
+      // Teammate 14 m behind (+x side)
+      setPlayerPos(state, 10, 14, 0, 0);
+      state.players.rotY[10] = TEAM_B_FACING_Y;
+
+      finalizeScenario(state, 'oneTouchLab', PHASES.OPEN_PLAY);
+      state.players.heading[9] = TEAM_B_FACING_Y;
+      setBallGroundPos(state, -15, 0, tuning);
+      syncPrevTransforms(state);
+    },
+  },
 ];

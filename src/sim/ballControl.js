@@ -1,5 +1,5 @@
 // @ts-check
-import { LOCO_STATES } from './state.js';
+import { LOCO_STATES, ACTION_STATES } from './state.js';
 import { computeVSprintMax } from './locomotion.js';
 import { nextFloat } from './rng.js';
 import {
@@ -475,12 +475,14 @@ export function stepBallControl(state, dt, tuning, _geometry) {
     return;
   }
 
-  // 2) Hold mode (stationary, very slow, or jockeying)
-  if (spd < bc.holdSpeedMax || p.locoState[poss] === LOCO_STATES.JOCKEY) {
+  // 2) Hold mode (stationary, very slow, or jockeying; allow TURN touches down to 0.15 m/s)
+  const inTurn = p.locoState[poss] === LOCO_STATES.TURN;
+  if ((spd < bc.holdSpeedMax && (!inTurn || spd < 0.15)) || p.locoState[poss] === LOCO_STATES.JOCKEY) {
     const fx = Math.sin(p.rotY[poss]);
     const fz = Math.cos(p.rotY[poss]);
-    const targetX = px + fx * bc.holdDistance;
-    const targetZ = pz + fz * bc.holdDistance;
+    const latOffset = inTurn ? 0.22 : 0;
+    const targetX = px + fx * bc.holdDistance + fz * latOffset;
+    const targetZ = pz + fz * bc.holdDistance - fx * latOffset;
     const omega = bc.holdSpringOmega;
     let ax = omega * omega * (targetX - bx) - 2 * omega * (bvx - pvx);
     let az = omega * omega * (targetZ - bz) - 2 * omega * (bvz - pvz);
@@ -493,6 +495,11 @@ export function stepBallControl(state, dt, tuning, _geometry) {
     b.vel[0] += ax * dt;
     b.vel[2] += az * dt;
     b.sleeping = 0;
+    return;
+  }
+
+  // Suppress dribble touches and guidance during pass windup / follow-through
+  if (p.actionState[poss] === ACTION_STATES.WINDUP || p.actionState[poss] === ACTION_STATES.FOLLOW) {
     return;
   }
 
@@ -589,11 +596,16 @@ export function stepBallControl(state, dt, tuning, _geometry) {
     bearingAngle0 > radBc.turnTouchAngle &&
     p.touchTimer[poss] >= (p.locoState[poss] === LOCO_STATES.TURN ? 0.02 : 0.12) &&
     curPossHorizDist <= rEff + bc.releaseRadiusExtra;
-  // Fire initial push-off touch when exiting HOLD so player doesn't overrun a stationary ball before first half-stride
-  const firstPush = p.touchStepCounter[poss] === 0 && spd >= bc.holdSpeedMax && b.possessionTime > 0.1;
+  // Fire initial push-off touch when exiting HOLD or picking up a ground ball on the move
+  const firstPush =
+    p.touchStepCounter[poss] === 0 &&
+    spd >= bc.holdSpeedMax &&
+    curPossValid &&
+    by <= bc.trapGroundMax;
   const canFireTouch =
-    (firstPush || turnCutTrigger || (crossed && p.touchStepCounter[poss] % nSteps === 0)) &&
-    b.possessionTime > 0.1 &&
+    (firstPush ||
+      ((turnCutTrigger || (crossed && p.touchStepCounter[poss] % nSteps === 0)) &&
+        b.possessionTime > 0.1)) &&
     curPossHorizDist <= rEff + bc.releaseRadiusExtra &&
     (curPossInCone || turnCutTrigger);
 
@@ -614,19 +626,32 @@ export function stepBallControl(state, dt, tuning, _geometry) {
       (bdLen > 0.35 && bearingAngle > radBc.turnTouchAngle);
 
     let T = computeTouchInterval(spd, nSteps, tuning);
+    const turnBias =
+      p.locoState[poss] === LOCO_STATES.TURN && turnAngle > (150 * Math.PI) / 180 && spd < 2.5
+        ? 0.65
+        : 0.5;
     let predVx =
       p.locoState[poss] === LOCO_STATES.TURN
-        ? (pvx + dirX * p.turnTargetSpeed[poss]) * 0.5
+        ? pvx * (1 - turnBias) + dirX * p.turnTargetSpeed[poss] * turnBias
         : pvx;
     let predVz =
       p.locoState[poss] === LOCO_STATES.TURN
-        ? (pvz + dirZ * p.turnTargetSpeed[poss]) * 0.5
+        ? pvz * (1 - turnBias) + dirZ * p.turnTargetSpeed[poss] * turnBias
         : pvz;
     if (firstPush) {
       T = Math.min(T, 0.28);
       const boostSpd = Math.min(vSprintMax, spd + 0.85 * pCfg.accel0 * T);
       predVx = dirX * boostSpd;
       predVz = dirZ * boostSpd;
+    } else if (
+      hasTouchInput &&
+      p.locoState[poss] !== LOCO_STATES.TURN &&
+      p.accelLong[poss] > 1.0 &&
+      spd < vSprintMax * 0.92
+    ) {
+      const antSpd = Math.min(vSprintMax, spd + 0.35 * pCfg.accel0 * T);
+      predVx = dirX * antSpd;
+      predVz = dirZ * antSpd;
     }
 
     solveTouch(
@@ -709,7 +734,8 @@ export function stepBallControl(state, dt, tuning, _geometry) {
       -1
     );
   } else if (
-    curPossHorizDist > bc.guidanceMinSeparation &&
+    curPossHorizDist >
+      bc.guidanceMinSeparation * (p.locoState[poss] === LOCO_STATES.TURN ? 0.85 : 1.0) &&
     spd < 0.95 * vSprintMax &&
     bc.guidancePull > 0
   ) {

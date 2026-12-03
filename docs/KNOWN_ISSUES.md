@@ -9,3 +9,7 @@
 - Trap vs possession speed limits: spec 2.4 uses relative speed < 6 m/s for possession, but receiving passes needs up to ~28 m/s (spec 2.5 uses pass speed in the trap-quality formula). Implemented as two separate checks.
 - Rolling spin sign: spec 9.1.6 writes `omega = (v x y) |v|/r`; the sign used here is taken from the Phase 2 pure-roll condition in `ballPhysics.js`.
 - Mobile asset size: merged `character.glb` is 3.3 MB (budget raised to 4000 KB). Revisit with meshopt/Draco + KTX2 in Phase 13. Mixamo assets: do not redistribute the raw files; check Adobe's current terms.
+- Lofted pass / cross gesture (spec 9.6): spec maps Pass double-tap to lofted pass/cross. Double-tap would force every single tap to wait ~0.3 s. Replaced by a dedicated LOB button (keyboard O; mobile contextual button in Phase 13). Through hold = lofted through (as spec); Through tap = ground through.
+- Phase 5 dribble tuning differs from spec 2.4: touch distance anchors sprint = 0.88 m (spec 1.3), `knockOnDeltaV = 3.05` (spec 4.2), lower noise. Acceptance was by outcome (knock-on peak 3.5-4.5 m, turn retention). Spec table values are not authoritative.
+- Kick/pass animation clips are deferred (Phase 6c). During windup/follow-through the character keeps its locomotion pose; the contact moment is shown only by a flash marker.
+- Manual ground-through-ball power (spec 3.4: `10+16c`) is implemented in the helper and reachable via the panel toggle 'Through hold mode'. Default follows spec 9.6 (hold = lofted through).

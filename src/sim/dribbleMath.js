@@ -269,7 +269,11 @@ export function solveTouch(params, out) {
   if (isTurn) {
     const tPrime = Math.min(T, 0.18);
     const dragBackRad = (150 * Math.PI) / 180;
-    const dTurn = turnAngle > dragBackRad ? bc.dragBackBallDistance : Math.max(0.5, D * 0.6);
+    const isDragBack = turnAngle > dragBackRad;
+    const tSpd = clamp(speed / Math.max(1e-6, sprintMax), 0, 1);
+    const dTurn = isDragBack
+      ? bc.dragBackBallDistance * (0.65 + 0.35 * tSpd)
+      : Math.max(0.5, D * 0.6);
     const targetX = px + predVx * tPrime + dirX * dTurn + shieldOffsetX;
     const targetZ = pz + predVz * tPrime + dirZ * dTurn + shieldOffsetZ;
     const dx = targetX - bx;
@@ -278,7 +282,19 @@ export function solveTouch(params, out) {
     const ux = dist > 1e-3 ? dx / dist : dirX;
     const uz = dist > 1e-3 ? dz / dist : dirZ;
     const predSpd = Math.hypot(predVx, predVz);
-    const ballSpd = Math.max(bc.turnTouchBallSpeedFraction * predSpd, bc.turnTouchMinBallSpeed);
+    const vGuess = dist / Math.max(1e-6, tPrime);
+    const aDecel = 0.6 * (ballTuning.rollLinearDecel + ballTuning.rollExpDecay * vGuess);
+    const exactSpd = vGuess + 0.5 * aDecel * tPrime;
+    const minFloor =
+      isDragBack && speed < 2.5
+        ? Math.min(bc.turnTouchMinBallSpeed, vGuess + 0.05)
+        : bc.turnTouchMinBallSpeed;
+    const capSpd = Math.max(minFloor, predSpd * 1.35 + 2.0);
+    const ballSpd = clamp(
+      Math.max(bc.turnTouchBallSpeedFraction * predSpd, exactSpd),
+      minFloor,
+      capSpd
+    );
     out.vx = ux * ballSpd;
     out.vz = uz * ballSpd;
     out.targetX = targetX;

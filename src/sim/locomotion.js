@@ -1,5 +1,5 @@
 // @ts-check
-import { LOCO_STATES } from './state.js';
+import { LOCO_STATES, ACTION_STATES, PASS_TYPES, TASKS } from './state.js';
 import { resolvePlayerSeparation } from './playerSeparation.js';
 import { emit, EVENT_TYPES } from './events.js';
 
@@ -200,6 +200,20 @@ export function stepPlayers(state, dt, tuning, geometry) {
       jockeyHasTarget = inp.jockeyHasTarget[slot];
       jtx = inp.jockeyTargetX[slot];
       jtz = inp.jockeyTargetZ[slot];
+      if (p.task[i] === TASKS.RECEIVE && Math.hypot(dirX, dirZ) < cfg.inputDeadzone) {
+        dirX = p.intentX[i];
+        dirZ = p.intentZ[i];
+        sprint = p.intentSprint[i];
+      }
+    } else {
+      dirX = p.intentX[i];
+      dirZ = p.intentZ[i];
+      const iLen = Math.hypot(dirX, dirZ);
+      if (iLen > 1) {
+        dirX /= iLen;
+        dirZ /= iLen;
+      }
+      sprint = p.intentSprint[i];
     }
 
     const m = Math.hypot(dirX, dirZ);
@@ -212,7 +226,10 @@ export function stepPlayers(state, dt, tuning, geometry) {
     const hasKnockOn = p.knockOnTimer[i] > 0;
     const dribbleMult = isPossessor && !hasKnockOn ? tuning.ballControl.dribbleSpeedMult : 1.0;
     const accelMult = isPossessor && hasKnockOn ? tuning.ballControl.knockOnAccelBoost : 1.0;
-    const vTop = vSprintMax * sMult * dribbleMult;
+    const inAction =
+      p.actionState[i] === ACTION_STATES.WINDUP || p.actionState[i] === ACTION_STATES.FOLLOW;
+    const actionMult = inAction ? tuning.passing.actionSpeedMult : 1.0;
+    const vTop = vSprintMax * sMult * dribbleMult * actionMult;
 
     const i3 = i * 3;
     const isJockey = slot >= 0 && jockeyFlag === 1 && jockeyHasTarget === 1;
@@ -355,7 +372,13 @@ export function stepPlayers(state, dt, tuning, geometry) {
               spd + cfg.accel0 * accelMult * (1 - Math.pow(ratio, cfg.accelExponent)) * dt
             );
           } else if (desired < spd) {
-            spd = Math.max(desired, spd - cfg.decelRelease * dt);
+            const decelRate =
+              inAction && p.actionType[i] === PASS_TYPES.CROSS && p.actionState[i] === ACTION_STATES.FOLLOW
+                ? tuning.passing.followCarryDecel
+                : inAction
+                  ? tuning.passing.actionDecel
+                  : cfg.decelRelease;
+            spd = Math.max(desired, spd - decelRate * dt);
           }
         }
 
