@@ -1,11 +1,12 @@
 // @ts-check
 import GUI from 'lil-gui';
 import { EVENT_TYPES } from '../sim/events.js';
-import { LOCO_STATES, ACTION_STATES, PASS_TYPES } from '../sim/state.js';
+import { LOCO_STATES, ACTION_STATES, PASS_TYPES, SHOT_TYPES } from '../sim/state.js';
 import { computeStaminaMult, computeVSprintMax, strideLengthAt, cyclesPerSecondAt } from '../sim/locomotion.js';
 import { computeTouchInterval } from '../sim/dribbleMath.js';
 import { computeCharge } from '../sim/passMath.js';
 import { getLastKickTelemetry } from '../sim/passing.js';
+import { getLastShotTelemetry } from '../sim/shooting.js';
 import ballPresets from '../config/ballPresets.json' with { type: 'json' };
 
 const LOCO_STATE_NAMES = ['IDLE', 'WALK', 'JOG', 'SPRINT', 'TURN', 'JOCKEY'];
@@ -13,6 +14,7 @@ const TOUCH_TYPE_NAMES = ['DRIBBLE', 'TURN', 'KNOCKON', 'TRAP', 'DEFLECT', 'HOLD
 const TRAP_TYPE_NAMES = ['GROUND', 'THIGH', 'CHEST', 'POOR'];
 const ACTION_STATE_NAMES = ['NONE', 'CHARGING', 'WINDUP', 'FOLLOW'];
 const PASS_TYPE_NAMES = ['NONE', 'GROUND', 'DRIVEN', 'LOFT', 'CROSS', 'THROUGH', 'THROUGH_LOFT'];
+const SHOT_TYPE_NAMES = ['NONE', 'NORMAL', 'POWER', 'FINESSE', 'DIP', 'CHIP', 'LOW', 'VOLLEY', 'HDR_SHOT', 'HDR_PASS', 'CLEAR', 'HDR_CLR'];
 
 /**
  * @typedef {Object} KickParams
@@ -103,6 +105,15 @@ const PASS_TYPE_NAMES = ['NONE', 'GROUND', 'DRIVEN', 'LOFT', 'CROSS', 'THROUGH',
  * @property {() => void} onClearPassActions
  * @property {(flags: { diagonal?: boolean, touchline?: boolean }) => void} onRunnerToggle
  * @property {(kind: 'ground14' | 'chest') => void} onOneTouchFeed
+ * @property {(stat: number) => void} onShootStatChange
+ * @property {(mult: number) => void} onShotErrorMultChange
+ * @property {(v: boolean) => void} onAimLockChange
+ * @property {(v: boolean) => void} onKnuckleChange
+ * @property {(vis: { showAim?: boolean, showGrid?: boolean }) => void} onShotVisToggle
+ * @property {(dist: number) => void} onShotDistanceChange
+ * @property {(preset: string) => void} onExecuteShotPreset
+ * @property {(kind: 'cross' | 'bounce' | 'waist' | 'knee') => void} onShotServe
+ * @property {() => string} onFireShotBatch
  */
 
 /**
@@ -179,6 +190,15 @@ export function createDebugPanel({
   onClearPassActions,
   onRunnerToggle,
   onOneTouchFeed,
+  onShootStatChange,
+  onShotErrorMultChange,
+  onAimLockChange,
+  onKnuckleChange,
+  onShotVisToggle,
+  onShotDistanceChange,
+  onExecuteShotPreset,
+  onShotServe,
+  onFireShotBatch,
 }) {
   const hudEl = document.createElement('div');
   hudEl.id = 'debug-hud';
@@ -556,6 +576,40 @@ export function createDebugPanel({
   passFolder.add({ fn: () => onClearPassActions() }, 'fn').name('Clear actions');
   passFolder.close();
 
+  const shootFolder = gui.addFolder('Shooting');
+  const shootGuiState = {
+    shootStat: tuning.shooting.shootStatDefault,
+    errorMult: 1.0,
+    aimLock: true,
+    knuckle: true,
+    showAim: true,
+    showGrid: false,
+    distance: 20,
+  };
+  shootFolder.add(shootGuiState, 'shootStat', 0.2, 1.0, 0.05).name('shootStat').onChange(onShootStatChange);
+  shootFolder.add(shootGuiState, 'errorMult', 0, 2.0, 0.1).name('Error mult (0=off)').onChange(onShotErrorMultChange);
+  shootFolder.add(shootGuiState, 'aimLock').name('Aim lock').onChange(onAimLockChange);
+  shootFolder.add(shootGuiState, 'knuckle').name('Knuckle').onChange(onKnuckleChange);
+  shootFolder.add(shootGuiState, 'showAim').name('Show aim marker').onChange((/** @type {boolean} */ v) => onShotVisToggle({ showAim: v }));
+  shootFolder.add(shootGuiState, 'showGrid').name('Show goal grid').onChange((/** @type {boolean} */ v) => onShotVisToggle({ showGrid: v }));
+  shootFolder.add(shootGuiState, 'distance', 8, 35, 1).name('Distance (m)').onChange(onShotDistanceChange);
+  shootFolder.add({ fn: () => onExecuteShotPreset('normalTap') }, 'fn').name('Shot: Normal tap');
+  shootFolder.add({ fn: () => onExecuteShotPreset('power07') }, 'fn').name('Shot: Power c=0.7');
+  shootFolder.add({ fn: () => onExecuteShotPreset('sweet080') }, 'fn').name('Shot: Sweet spot c=0.80');
+  shootFolder.add({ fn: () => onExecuteShotPreset('finesse06') }, 'fn').name('Shot: Finesse c=0.6');
+  shootFolder.add({ fn: () => onExecuteShotPreset('dip08') }, 'fn').name('Shot: Dip c=0.8');
+  shootFolder.add({ fn: () => onExecuteShotPreset('low06') }, 'fn').name('Shot: Low driven c=0.6');
+  shootFolder.add({ fn: () => onExecuteShotPreset('chip04') }, 'fn').name('Shot: Chip c=0.4');
+  shootFolder.add({ fn: () => onExecuteShotPreset('volley') }, 'fn').name('Shot: Volley');
+  shootFolder.add({ fn: () => onExecuteShotPreset('headerShot') }, 'fn').name('Shot: Header');
+  shootFolder.add({ fn: () => onExecuteShotPreset('clearance') }, 'fn').name('Shot: Clearance');
+  shootFolder.add({ fn: () => onShotServe('cross') }, 'fn').name('Serve: Cross (headerLab)');
+  shootFolder.add({ fn: () => onShotServe('bounce') }, 'fn').name('Serve: Bouncing (volleyLab)');
+  shootFolder.add({ fn: () => onShotServe('waist') }, 'fn').name('Serve: Waist-high');
+  shootFolder.add({ fn: () => onShotServe('knee') }, 'fn').name('Serve: Knee-high');
+  shootFolder.add({ fn: () => { locoState.scriptResult = onFireShotBatch(); } }, 'fn').name('Fire 20 shots (seeded)');
+  shootFolder.close();
+
   function syncKickDisplays() {
     cSpeed.updateDisplay();
     cEl.updateDisplay();
@@ -653,14 +707,17 @@ export function createDebugPanel({
         `Touch: ${touchName} | Trap: q=${dribbleStats.lastTrapQ.toFixed(2)} (${trapName}) | Ctrl=${p.controlStat[ctrlIdx].toFixed(2)} Lock=${p.possessionLockout[ctrlIdx].toFixed(2)}/${p.actionLock[ctrlIdx].toFixed(2)} Shield=${p.shieldSide[ctrlIdx]} KO=${p.knockOnTimer[ctrlIdx].toFixed(2)}/${p.knockOnCooldown[ctrlIdx].toFixed(2)}\n` +
         (() => {
           const tel = getLastKickTelemetry();
+          const st = getLastShotTelemetry();
           const aName = ACTION_STATE_NAMES[p.actionState[ctrlIdx]] ?? 'NONE';
           const cVal = p.actionState[ctrlIdx] === ACTION_STATES.CHARGING ? computeCharge(p.chargeTime[ctrlIdx], tuning.passing) : p.queuedCharge[ctrlIdx];
           const pName = PASS_TYPE_NAMES[tel.passType] ?? 'NONE';
+          const sName = SHOT_TYPE_NAMES[st.shotType] ?? 'NONE';
           const barFill = Math.round(cVal * 10);
+          const sweetTag = st.sweetSpot ? ' [SWEET!]' : ' [SS:78-85%]';
           const bar = '[' + '#'.repeat(barFill) + '-'.repeat(10 - barFill) + ']';
           return (
-            `Pass: ${aName}(${p.actionTimer[ctrlIdx].toFixed(2)}s) btn=${p.chargeButton[ctrlIdx]} c=${cVal.toFixed(2)} ${bar} | Last=${pName} spd=${tel.speed.toFixed(1)} el=${tel.elevDeg.toFixed(1)}d sig=${tel.sigmaDeg.toFixed(1)}d\n` +
-            `Assist: ${tuning.passing.assistLevel} tgt=#${p.assistTarget[ctrlIdx]} sc=${p.assistScore[ctrlIdx].toFixed(2)} open=${tel.openness.toFixed(2)} | Q=${p.queuedButton[ctrlIdx]}(${p.queuedTimer[ctrlIdx].toFixed(2)}s) 1T=${p.oneTouch[ctrlIdx]} Coy=${p.coyoteTimer[ctrlIdx].toFixed(2)}s | Recv=#${state.ball.intendedReceiver} t=${state.ball.passFlightTimer.toFixed(2)}s`
+            `Pass: ${aName}(${p.actionTimer[ctrlIdx].toFixed(2)}s) btn=${p.chargeButton[ctrlIdx]} c=${cVal.toFixed(2)} ${bar}${sweetTag} | Last=${pName} spd=${tel.speed.toFixed(1)} el=${tel.elevDeg.toFixed(1)}d\n` +
+            `Shot: ${sName} tgt=(${st.targetY.toFixed(2)},${st.targetZ.toFixed(2)}) az=${st.azimuthDeg.toFixed(1)}d el=${st.elevationDeg.toFixed(1)}d sig=${st.sigmaDeg.toFixed(1)}d onTgt=${st.onTarget} spd=${st.ballSpeed.toFixed(1)} d=${st.distanceToGoal.toFixed(1)}m t=${st.flightTimeEst.toFixed(2)}s | Hdr=${st.headerEligible ? 'OK' : '-'} eta=${st.headerEta.toFixed(2)} jumpY=${p.jumpY[ctrlIdx].toFixed(2)}`
           );
         })();
     }
@@ -676,7 +733,7 @@ export function createDebugPanel({
       `${playerLine}\n` +
       `Ball: ${ballStateStr} spd=${bSpeed.toFixed(1)} Fwd=${metrics.forwardDist.toFixed(1)}m | Cam: ${camHud.mode}/${camHud.followMode} D=${camHud.D.toFixed(1)}\n` +
       `Script: ${locoState.scriptResult}\n` +
-      `Keys: WASD/Arrows Move | J Pass | K Through | O Lob | Shift (2x Knock-On) Sprint | Z Walk | Q/Hold-U Jockey | H Give Ball | Tab Switch | G View | B Kick | R Reset | V Follow | C Cam | P Pause`;
+      `Keys: WASD/Arrows Move | J Pass | K Through | O Lob | L Shoot (+E Fin/+F Low/+T Chip/+Y Dip) | Shift Sprint | Z Walk | Q/Hold-U Jockey | H Ball | Tab Switch | R Reset | P Pause`;
   }
 
   function destroy() {

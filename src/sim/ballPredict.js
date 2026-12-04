@@ -29,6 +29,11 @@ const _scratchState = {
     bounceCount: 0,
     lastGoalSide: 0,
     netStretch: 0,
+    knuckleAmp: 0,
+    knuckleFreq: 0,
+    knucklePhase: 0,
+    flightTime: 0,
+    lastShotTeam: -1,
   },
   events: createEventQueue(32),
 };

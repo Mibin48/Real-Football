@@ -93,6 +93,8 @@ describe('architecture & determinism', () => {
       path.join(rootDir, 'src', 'sim', 'ballActions.js'),
       path.join(rootDir, 'src', 'sim', 'locomotion.js'),
       path.join(rootDir, 'src', 'sim', 'playerSeparation.js'),
+      path.join(rootDir, 'src', 'sim', 'shotMath.js'),
+      path.join(rootDir, 'src', 'sim', 'shooting.js'),
     ];
     for (const filePath of simPaths) {
       const stripped = stripComments(fs.readFileSync(filePath, 'utf8'));

@@ -20,6 +20,10 @@ export const EVENT_TYPES = Object.freeze({
   PASS_KICKED: 15,
   RECEIVE_STARTED: 16,
   PASS_CANCELLED: 17,
+  SHOT_STARTED: 18,
+  SHOT_KICKED: 19,
+  HEADER: 20,
+  JUMP: 21,
 });
 
 /** @readonly */
@@ -27,6 +31,7 @@ export const PASS_CANCEL_REASONS = Object.freeze({
   TOO_FAR: 0,
   LOST_BALL: 1,
   INTERRUPTED: 2,
+  SHOT_CANCELLED: 3,
 });
 
 /** @readonly */

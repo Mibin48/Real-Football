@@ -1,10 +1,18 @@
 // @ts-check
-import { ACTION_STATES, PASS_TYPES, TASKS, LOCO_STATES } from './state.js';
+import { ACTION_STATES, PASS_TYPES, SHOT_TYPES, TASKS, LOCO_STATES } from './state.js';
 import { emit, EVENT_TYPES, PASS_CANCEL_REASONS, RELEASE_REASONS } from './events.js';
 import { nextFloat } from './rng.js';
 import { applyKick } from './ballActions.js';
 import { rollingSpinFor } from './dribbleMath.js';
 import { predictBallPath } from './ballPredict.js';
+import {
+  BTN_SHOOT,
+  sampleShotModifier,
+  startShotWindup,
+  executeShotContact,
+  stepHeaders,
+  updateShotPreview,
+} from './shooting.js';
 import {
   clamp,
   wrapAngle,
@@ -20,12 +28,14 @@ import {
 } from './passMath.js';
 const BIT_PASS = 1;
 const BIT_THROUGH = 2;
+const BIT_SHOOT = 4;
 const BIT_LOB = 128;
 
 export const BTN_NONE = 0;
 export const BTN_PASS = 1;
 export const BTN_THROUGH = 2;
 export const BTN_LOB = 4;
+export { BTN_SHOOT };
 
 /** Action category priority (Shoot > Pass > Skill; Shoot arrives in 6b). */
 export const ACTION_PRIORITY = Object.freeze({
@@ -104,6 +114,7 @@ function btnToInputBit(btn) {
   if (btn === BTN_PASS) return BIT_PASS;
   if (btn === BTN_THROUGH) return BIT_THROUGH;
   if (btn === BTN_LOB) return BIT_LOB;
+  if (btn === BTN_SHOOT) return BIT_SHOOT;
   return 0;
 }
 
@@ -213,6 +224,7 @@ function computeIncomingEta(bPos, bVel, px, pz, maxDist) {
  * @param {import('./PitchGeometry.js').PitchGeometry} geometry
  * @param {number} [dirXOverride]
  * @param {number} [dirZOverride]
+ * @param {number} [modifierBit=0]
  * @returns {boolean}
  */
 export function requestAction(
@@ -224,11 +236,36 @@ export function requestAction(
   tuning,
   geometry,
   dirXOverride,
-  dirZOverride
+  dirZOverride,
+  modifierBit = 0
 ) {
+  const p = state.players;
+  if (button === BTN_SHOOT) {
+    const sh = tuning.shooting;
+    if (!sh.enabled || p.actionState[playerIdx] !== ACTION_STATES.NONE || p.actionLock[playerIdx] > 0 || p.shotLockout[playerIdx] > 0) {
+      return false;
+    }
+    const poss = state.ball.possessor === playerIdx;
+    const bx = state.ball.pos[0];
+    const by = state.ball.pos[1];
+    const bz = state.ball.pos[2];
+    const dist = Math.hypot(bx - p.pos[playerIdx * 3], bz - p.pos[playerIdx * 3 + 2]);
+    const canVolley = !poss && state.ball.possessor < 0 && by >= sh.volley.minHeight && by <= sh.volley.maxHeight && dist <= sh.kickReach;
+    if (!poss && !canVolley) return false;
+    const slot = p.controlledBy[playerIdx];
+    let sx = dirXOverride ?? (slot >= 0 ? state.inputs.dirX[slot] : Math.sin(p.rotY[playerIdx]));
+    let sz = dirZOverride ?? (slot >= 0 ? state.inputs.dirZ[slot] : Math.cos(p.rotY[playerIdx]));
+    if (Math.hypot(sx, sz) < 1e-4) {
+      sx = Math.sin(p.rotY[playerIdx]);
+      sz = Math.cos(p.rotY[playerIdx]);
+    }
+    const effC = isTap ? sh.tapCharge : clamp(charge, 0, 1);
+    startShotWindup(state, playerIdx, effC, isTap, modifierBit, sx, sz, !poss, tuning, geometry);
+    return true;
+  }
+
   const ps = tuning.passing;
   if (!ps.enabled || state.ball.possessor !== playerIdx) return false;
-  const p = state.players;
   if (p.actionState[playerIdx] !== ACTION_STATES.NONE || p.actionLock[playerIdx] > 0) {
     return false;
   }
@@ -726,7 +763,12 @@ export function stepPassingLogic(state, tuning, geometry) {
  */
 export function stepActions(state, dt, tuning, geometry) {
   const ps = tuning.passing;
-  if (!ps.enabled) return;
+  const sh = tuning.shooting;
+  if (!ps.enabled && !sh.enabled) return;
+
+  if (sh.enabled) {
+    stepHeaders(state, dt, tuning, geometry);
+  }
 
   const p = state.players;
   const b = state.ball;
@@ -838,28 +880,46 @@ export function stepActions(state, dt, tuning, geometry) {
       const held = inp.held[slot];
 
       let pressedBtn = BTN_NONE;
-      if ((pressed & BIT_PASS) !== 0) pressedBtn = BTN_PASS;
-      else if ((pressed & BIT_THROUGH) !== 0) pressedBtn = BTN_THROUGH;
-      else if ((pressed & BIT_LOB) !== 0) pressedBtn = BTN_LOB;
+      if (sh.enabled && (pressed & BIT_SHOOT) !== 0) pressedBtn = BTN_SHOOT;
+      else if (ps.enabled && (pressed & BIT_PASS) !== 0) pressedBtn = BTN_PASS;
+      else if (ps.enabled && (pressed & BIT_THROUGH) !== 0) pressedBtn = BTN_THROUGH;
+      else if (ps.enabled && (pressed & BIT_LOB) !== 0) pressedBtn = BTN_LOB;
 
       if (pressedBtn !== BTN_NONE) {
-        if (isPoss && p.actionState[i] === ACTION_STATES.NONE && p.possessionLockout[i] === 0 && p.actionLock[i] === 0) {
+        const lockout = pressedBtn === BTN_SHOOT ? p.shotLockout[i] : p.possessionLockout[i];
+        if (isPoss && p.actionState[i] === ACTION_STATES.NONE && lockout === 0 && p.actionLock[i] === 0) {
           p.actionState[i] = ACTION_STATES.CHARGING;
           p.chargeButton[i] = pressedBtn;
           p.chargeTime[i] = 0;
-          p.oneTouch[i] = b.possessionTime <= ps.bufferLate ? 1 : 0;
-        } else if (p.actionState[i] === ACTION_STATES.CHARGING && p.chargeTime[i] < ps.tapMaxSeconds && pressedBtn !== p.chargeButton[i]) {
+          p.oneTouch[i] = b.possessionTime <= (pressedBtn === BTN_SHOOT ? sh.lateBuffer : ps.bufferLate) ? 1 : 0;
+        } else if (
+          p.actionState[i] === ACTION_STATES.CHARGING &&
+          pressedBtn !== p.chargeButton[i] &&
+          (p.chargeTime[i] < ps.tapMaxSeconds || (pressedBtn === BTN_SHOOT && p.chargeTime[i] <= 0.12))
+        ) {
+          // SHOOT cancels a recent pass charge (<= 0.12 s); same-category switches within tapMaxSeconds
           p.chargeButton[i] = pressedBtn;
+          p.chargeTime[i] = 0;
         } else if (!isPoss) {
           const bufWin =
-            pressedBtn === BTN_THROUGH
-              ? ps.bufferThrough
-              : pressedBtn === BTN_LOB
-                ? ps.bufferLob
-                : ps.bufferPass;
+            pressedBtn === BTN_SHOOT
+              ? sh.bufferShoot
+              : pressedBtn === BTN_THROUGH
+                ? ps.bufferThrough
+                : pressedBtn === BTN_LOB
+                  ? ps.bufferLob
+                  : ps.bufferPass;
           const eta = computeIncomingEta(b.pos, b.vel, p.pos[i * 3], p.pos[i * 3 + 2], ps.bufferMaxDistance);
           const sameTeamPoss = b.possessor >= 0 && p.team[b.possessor] === p.team[i];
-          if ((p.coyoteTimer[i] > 0 || (eta <= bufWin && !sameTeamPoss)) && p.actionState[i] === ACTION_STATES.NONE) {
+          const canReplaceQueue =
+            p.queuedButton[i] === BTN_NONE ||
+            pressedBtn === BTN_SHOOT ||
+            p.queuedButton[i] !== BTN_SHOOT;
+          if (
+            (p.coyoteTimer[i] > 0 || (eta <= bufWin && !sameTeamPoss)) &&
+            p.actionState[i] === ACTION_STATES.NONE &&
+            canReplaceQueue
+          ) {
             p.queuedButton[i] = pressedBtn;
             p.queuedTimer[i] = bufWin;
             p.queuedType[i] = 0; // not yet released
@@ -873,34 +933,56 @@ export function stepActions(state, dt, tuning, geometry) {
         const bit = btnToInputBit(p.chargeButton[i]);
         const wasReleased = (released & bit) !== 0 || (held & bit) === 0;
         if (wasReleased) {
-          const team = p.team[i];
-          const attackDir = team === 0 ? 1 : -1;
-          computeCrossInfo(
-            p.pos[i * 3],
-            p.pos[i * 3 + 2],
-            inp.dirZ[slot],
-            attackDir,
-            geometry,
-            tuning,
-            state,
-            i,
-            1,
-            _crossOut
-          );
-          resolveTypeAndCharge(p.chargeButton[i], p.chargeTime[i], _crossOut.inZone, tuning, _resolveOut);
-
-          if (isPoss) {
-            const kind = passTypeToKind(_resolveOut.type);
-            computeAssist(state, i, inp.dirX[slot], inp.dirZ[slot], kind, p.assistTarget[i], tuning, _assistOut);
-            p.pendingReceiver[i] = _assistOut.target;
-            p.actionState[i] = ACTION_STATES.WINDUP;
-            p.actionType[i] = _resolveOut.type;
-            p.actionTimer[i] = p.oneTouch[i] === 1 ? ps.oneTouchWindup : windupDurationFor(_resolveOut.type, ps);
-            p.queuedCharge[i] = _resolveOut.charge;
-            p.queuedType[i] = _resolveOut.isTap ? 1 : 0;
-            emit(state, EVENT_TYPES.PASS_STARTED, _resolveOut.charge, _resolveOut.type, 0, 0, i, _assistOut.target);
+          if (p.chargeButton[i] === BTN_SHOOT) {
+            if (isPoss) {
+              const isTap = p.chargeTime[i] <= ps.tapMaxSeconds;
+              const c = isTap ? sh.tapCharge : computeCharge(p.chargeTime[i], ps);
+              const modBit = sampleShotModifier(held);
+              startShotWindup(
+                state,
+                i,
+                c,
+                isTap,
+                modBit,
+                inp.dirX[slot],
+                inp.dirZ[slot],
+                p.oneTouch[i] === 1,
+                tuning,
+                geometry
+              );
+            } else {
+              p.actionState[i] = ACTION_STATES.NONE;
+            }
           } else {
-            p.actionState[i] = ACTION_STATES.NONE;
+            const team = p.team[i];
+            const attackDir = team === 0 ? 1 : -1;
+            computeCrossInfo(
+              p.pos[i * 3],
+              p.pos[i * 3 + 2],
+              inp.dirZ[slot],
+              attackDir,
+              geometry,
+              tuning,
+              state,
+              i,
+              1,
+              _crossOut
+            );
+            resolveTypeAndCharge(p.chargeButton[i], p.chargeTime[i], _crossOut.inZone, tuning, _resolveOut);
+
+            if (isPoss) {
+              const kind = passTypeToKind(_resolveOut.type);
+              computeAssist(state, i, inp.dirX[slot], inp.dirZ[slot], kind, p.assistTarget[i], tuning, _assistOut);
+              p.pendingReceiver[i] = _assistOut.target;
+              p.actionState[i] = ACTION_STATES.WINDUP;
+              p.actionType[i] = _resolveOut.type;
+              p.actionTimer[i] = p.oneTouch[i] === 1 ? ps.oneTouchWindup : windupDurationFor(_resolveOut.type, ps);
+              p.queuedCharge[i] = _resolveOut.charge;
+              p.queuedType[i] = _resolveOut.isTap ? 1 : 0;
+              emit(state, EVENT_TYPES.PASS_STARTED, _resolveOut.charge, _resolveOut.type, 0, 0, i, _assistOut.target);
+            } else {
+              p.actionState[i] = ACTION_STATES.NONE;
+            }
           }
         } else {
           p.chargeTime[i] += dt;
@@ -917,35 +999,89 @@ export function stepActions(state, dt, tuning, geometry) {
       }
     }
 
-    // Execute queued one-touch at claim tick
-    if (isPoss && p.queuedButton[i] !== BTN_NONE && p.actionState[i] === ACTION_STATES.NONE) {
+    // Execute queued one-touch volley on airborne ball
+    if (
+      !isPoss &&
+      b.possessor < 0 &&
+      p.queuedButton[i] === BTN_SHOOT &&
+      p.actionState[i] === ACTION_STATES.NONE &&
+      b.pos[1] >= sh.volley.minHeight &&
+      b.pos[1] <= sh.volley.maxHeight &&
+      Math.hypot(b.pos[0] - p.pos[i * 3], b.pos[2] - p.pos[i * 3 + 2]) <= sh.kickReach
+    ) {
       const holdT = p.queuedType[i] === 1 ? p.queuedCharge[i] : p.chargeTime[i];
-      const team = p.team[i];
-      const attackDir = team === 0 ? 1 : -1;
+      const isTap = holdT <= ps.tapMaxSeconds;
+      const c = Math.max(sh.oneTouchMinCharge, isTap ? sh.tapCharge : computeCharge(holdT, ps));
       const sx = slot >= 0 ? inp.dirX[slot] : Math.sin(p.rotY[i]);
       const sz = slot >= 0 ? inp.dirZ[slot] : Math.cos(p.rotY[i]);
-      computeCrossInfo(p.pos[i * 3], p.pos[i * 3 + 2], sz, attackDir, geometry, tuning, state, i, 1, _crossOut);
-      resolveTypeAndCharge(p.queuedButton[i], holdT, _crossOut.inZone, tuning, _resolveOut);
-
-      const kind = passTypeToKind(_resolveOut.type);
-      computeAssist(state, i, sx, sz, kind, p.assistTarget[i], tuning, _assistOut);
-      p.pendingReceiver[i] = _assistOut.target;
-      p.actionState[i] = ACTION_STATES.WINDUP;
-      p.actionType[i] = _resolveOut.type;
-      p.actionTimer[i] = ps.oneTouchWindup;
-      p.queuedCharge[i] = _resolveOut.charge;
-      p.queuedType[i] = _resolveOut.isTap ? 1 : 0;
-      p.oneTouch[i] = 1;
-
+      const modBit = slot >= 0 ? sampleShotModifier(inp.held[slot]) : 0;
       p.queuedButton[i] = BTN_NONE;
       p.queuedTimer[i] = 0;
       p.chargeTime[i] = 0;
-      emit(state, EVENT_TYPES.PASS_STARTED, _resolveOut.charge, _resolveOut.type, 0, 0, i, _assistOut.target);
+      startShotWindup(state, i, c, isTap, modBit, sx, sz, true, tuning, geometry);
+      executeShotContact(state, i, true, tuning, geometry);
+    }
+
+    // Execute queued one-touch at claim tick
+    if (isPoss && p.queuedButton[i] !== BTN_NONE && p.actionState[i] === ACTION_STATES.NONE) {
+      const holdT = p.queuedType[i] === 1 ? p.queuedCharge[i] : p.chargeTime[i];
+      const sx = slot >= 0 ? inp.dirX[slot] : Math.sin(p.rotY[i]);
+      const sz = slot >= 0 ? inp.dirZ[slot] : Math.cos(p.rotY[i]);
+      if (p.queuedButton[i] === BTN_SHOOT) {
+        const isTap = holdT <= ps.tapMaxSeconds;
+        const c = Math.max(sh.oneTouchMinCharge, isTap ? sh.tapCharge : computeCharge(holdT, ps));
+        const modBit = slot >= 0 ? sampleShotModifier(inp.held[slot]) : 0;
+        p.queuedButton[i] = BTN_NONE;
+        p.queuedTimer[i] = 0;
+        p.chargeTime[i] = 0;
+        startShotWindup(state, i, c, isTap, modBit, sx, sz, true, tuning, geometry);
+      } else {
+        const team = p.team[i];
+        const attackDir = team === 0 ? 1 : -1;
+        computeCrossInfo(p.pos[i * 3], p.pos[i * 3 + 2], sz, attackDir, geometry, tuning, state, i, 1, _crossOut);
+        resolveTypeAndCharge(p.queuedButton[i], holdT, _crossOut.inZone, tuning, _resolveOut);
+
+        const kind = passTypeToKind(_resolveOut.type);
+        computeAssist(state, i, sx, sz, kind, p.assistTarget[i], tuning, _assistOut);
+        p.pendingReceiver[i] = _assistOut.target;
+        p.actionState[i] = ACTION_STATES.WINDUP;
+        p.actionType[i] = _resolveOut.type;
+        p.actionTimer[i] = ps.oneTouchWindup;
+        p.queuedCharge[i] = _resolveOut.charge;
+        p.queuedType[i] = _resolveOut.isTap ? 1 : 0;
+        p.oneTouch[i] = 1;
+
+        p.queuedButton[i] = BTN_NONE;
+        p.queuedTimer[i] = 0;
+        p.chargeTime[i] = 0;
+        emit(state, EVENT_TYPES.PASS_STARTED, _resolveOut.charge, _resolveOut.type, 0, 0, i, _assistOut.target);
+      }
     }
 
     // WINDUP progression
     if (p.actionState[i] === ACTION_STATES.WINDUP) {
-      if (!isPoss) {
+      if (p.shotType[i] !== SHOT_TYPES.NONE) {
+        if (!isPoss && p.shotType[i] !== SHOT_TYPES.VOLLEY) {
+          p.actionState[i] = ACTION_STATES.NONE;
+          p.shotType[i] = SHOT_TYPES.NONE;
+          p.chargeButton[i] = 0;
+          emit(state, EVENT_TYPES.PASS_CANCELLED, PASS_CANCEL_REASONS.SHOT_CANCELLED, 0, 0, 0, i, -1);
+        } else {
+          const attackDir = p.team[i] === 0 ? 1 : -1;
+          const aimX = (attackDir > 0 ? geometry.halfLength : -geometry.halfLength) - p.pos[i * 3];
+          const aimZ = -p.pos[i * 3 + 2];
+          const aimAngle = Math.atan2(aimX, aimZ);
+          const totalW = Math.max(0.05, p.oneTouch[i] === 1 ? sh.windupOneTouch : sh.windup);
+          const maxStep = (tuning.passingRad.snapMax / totalW) * dt;
+          const diff = wrapAngle(aimAngle - p.rotY[i]);
+          p.rotY[i] = wrapAngle(p.rotY[i] + clamp(diff, -maxStep, maxStep));
+
+          p.actionTimer[i] -= dt;
+          if (p.actionTimer[i] <= 0) {
+            executeShotContact(state, i, false, tuning, geometry);
+          }
+        }
+      } else if (!isPoss) {
         p.actionState[i] = ACTION_STATES.NONE;
         p.actionType[i] = PASS_TYPES.NONE;
         emit(state, EVENT_TYPES.PASS_CANCELLED, PASS_CANCEL_REASONS.LOST_BALL, 0, 0, 0, i, -1);
@@ -973,7 +1109,11 @@ export function stepActions(state, dt, tuning, geometry) {
       if (p.actionTimer[i] <= 0) {
         p.actionState[i] = ACTION_STATES.NONE;
         p.actionType[i] = PASS_TYPES.NONE;
+        p.shotType[i] = SHOT_TYPES.NONE;
       }
     }
+  }
+  if (sh.enabled) {
+    updateShotPreview(state, tuning, geometry);
   }
 }

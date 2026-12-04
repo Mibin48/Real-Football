@@ -1,5 +1,5 @@
 // @ts-check
-import { LOCO_STATES, ACTION_STATES, PASS_TYPES, TASKS } from './state.js';
+import { LOCO_STATES, ACTION_STATES, PASS_TYPES, SHOT_TYPES, TASKS } from './state.js';
 import { resolvePlayerSeparation } from './playerSeparation.js';
 import { emit, EVENT_TYPES } from './events.js';
 
@@ -228,8 +228,14 @@ export function stepPlayers(state, dt, tuning, geometry) {
     const accelMult = isPossessor && hasKnockOn ? tuning.ballControl.knockOnAccelBoost : 1.0;
     const inAction =
       p.actionState[i] === ACTION_STATES.WINDUP || p.actionState[i] === ACTION_STATES.FOLLOW;
-    const actionMult = inAction ? tuning.passing.actionSpeedMult : 1.0;
-    const vTop = vSprintMax * sMult * dribbleMult * actionMult;
+    const isShotAction = p.shotType[i] !== SHOT_TYPES.NONE || p.chargeButton[i] === 8;
+    const actionMult = inAction
+      ? isShotAction
+        ? tuning.shooting.actionSpeedMult
+        : tuning.passing.actionSpeedMult
+      : 1.0;
+    const jumpMult = p.jumpState[i] === 1 ? 0.9 : 1.0;
+    const vTop = vSprintMax * sMult * dribbleMult * actionMult * jumpMult;
 
     const i3 = i * 3;
     const isJockey = slot >= 0 && jockeyFlag === 1 && jockeyHasTarget === 1;
@@ -373,17 +379,19 @@ export function stepPlayers(state, dt, tuning, geometry) {
             );
           } else if (desired < spd) {
             const decelRate =
-              inAction && p.actionType[i] === PASS_TYPES.CROSS && p.actionState[i] === ACTION_STATES.FOLLOW
-                ? tuning.passing.followCarryDecel
-                : inAction
-                  ? tuning.passing.actionDecel
-                  : cfg.decelRelease;
+              inAction && p.actionState[i] === ACTION_STATES.FOLLOW && isShotAction
+                ? tuning.shooting.followCarryDecel
+                : inAction && p.actionType[i] === PASS_TYPES.CROSS && p.actionState[i] === ACTION_STATES.FOLLOW
+                  ? tuning.passing.followCarryDecel
+                  : inAction
+                    ? tuning.passing.actionDecel
+                    : cfg.decelRelease;
             spd = Math.max(desired, spd - decelRate * dt);
           }
         }
 
-        // c) Velocity-heading rotation // spec 4.3
-        if (hasInput) {
+        // c) Velocity-heading rotation // spec 4.3 (no turning while airborne in jump)
+        if (hasInput && p.jumpState[i] === 0) {
           if (spd < 0.5) {
             p.heading[i] = thetaD;
           } else {
@@ -419,19 +427,21 @@ export function stepPlayers(state, dt, tuning, geometry) {
         }
       }
 
-      // f) Body facing // spec 4.3
-      const dPsi = wrapAngle(p.heading[i] - p.rotY[i]);
-      let smoothDelta = dPsi * (1 - Math.exp(-dt / cfg.bodySmoothTau));
-      const omegaBody = lerp(
-        radCfg.bodyRateStationary,
-        radCfg.bodyRateSprint,
-        clamp(p.speed[i] / vSprintMax, 0, 1)
-      );
-      const maxBodyStep = omegaBody * dt;
-      if (Math.abs(smoothDelta) > maxBodyStep) {
-        smoothDelta = Math.sign(smoothDelta) * maxBodyStep;
+      // f) Body facing // spec 4.3 (locked during jump)
+      if (p.jumpState[i] === 0) {
+        const dPsi = wrapAngle(p.heading[i] - p.rotY[i]);
+        let smoothDelta = dPsi * (1 - Math.exp(-dt / cfg.bodySmoothTau));
+        const omegaBody = lerp(
+          radCfg.bodyRateStationary,
+          radCfg.bodyRateSprint,
+          clamp(p.speed[i] / vSprintMax, 0, 1)
+        );
+        const maxBodyStep = omegaBody * dt;
+        if (Math.abs(smoothDelta) > maxBodyStep) {
+          smoothDelta = Math.sign(smoothDelta) * maxBodyStep;
+        }
+        p.rotY[i] = wrapAngle(p.rotY[i] + smoothDelta);
       }
-      p.rotY[i] = wrapAngle(p.rotY[i] + smoothDelta);
 
       // Derive velocity from speed & heading
       p.vel[i3] = p.speed[i] * Math.sin(p.heading[i]);
@@ -440,6 +450,20 @@ export function stepPlayers(state, dt, tuning, geometry) {
     }
 
     p.animState[i] = p.locoState[i];
+
+    // Jump vertical integration
+    if (p.jumpState[i] === 1) {
+      p.jumpVy[i] -= tuning.ball.gravity * dt;
+      p.jumpY[i] += p.jumpVy[i] * dt;
+      if (p.jumpY[i] <= 0) {
+        p.jumpY[i] = 0;
+        p.jumpVy[i] = 0;
+        p.jumpState[i] = 0;
+      }
+      p.pos[i3 + 1] = p.jumpY[i];
+    } else {
+      p.pos[i3 + 1] = 0;
+    }
 
     // h) Integrate position
     p.pos[i3] += p.vel[i3] * dt;

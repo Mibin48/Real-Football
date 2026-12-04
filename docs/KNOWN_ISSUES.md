@@ -13,3 +13,8 @@
 - Phase 5 dribble tuning differs from spec 2.4: touch distance anchors sprint = 0.88 m (spec 1.3), `knockOnDeltaV = 3.05` (spec 4.2), lower noise. Acceptance was by outcome (knock-on peak 3.5-4.5 m, turn retention). Spec table values are not authoritative.
 - Kick/pass animation clips are deferred (Phase 6c). During windup/follow-through the character keeps its locomotion pose; the contact moment is shown only by a flash marker.
 - Manual ground-through-ball power (spec 3.4: `10+16c`) is implemented in the helper and reachable via the panel toggle 'Through hold mode'. Default follows spec 9.6 (hold = lofted through).
+- Shot variants (spec 9.6): Shoot double-tap and Through+Shoot are replaced by held modifiers (E finesse, F low driven, T chip, Y dip) because double-tap needs a 0.3 s wait and Through+Shoot collides with the pass pipeline. Gamepad modifiers and touch UI deferred to Phase 13.
+- Aim height (spec 3.6): 'stick forward/back' height bands are undefined for a 2D top-down stick. Height comes from the shot type (see tuning shooting.aimHeight).
+- Weak foot / trivela (spec 9.2.5) deferred until the kick animation phase (6c).
+- Knuckle (spec 3.7) added as a small deterministic term in stepBall (default off for all non-knuckle kicks).
+- Shot header contact-height assist for crosses (deferred from 6a) is implemented here via the header window logic.

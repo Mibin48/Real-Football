@@ -26,6 +26,7 @@ import { createBallLabView } from './render/ballLabView.js';
 import { createLocoLabView } from './render/locoLabView.js';
 import { createPossessionView } from './render/possessionView.js';
 import { createPassView } from './render/passView.js';
+import { createShotView } from './render/shotView.js';
 import { serve } from './tools/serve.js';
 import {
   requestAction,
@@ -33,8 +34,12 @@ import {
   BTN_PASS,
   BTN_THROUGH,
   BTN_LOB,
+  BTN_SHOOT,
 } from './sim/passing.js';
+import { setShootingDebugFlags } from './sim/shooting.js';
+import { FINESSE, CHIP, LOW, DIP } from './input/inputMapping.js';
 import { applyRunnerLabIntents } from './tools/passScripts.js';
+import { runShotBatch } from './tools/shotScripts.js';
 import { createEventLog } from './render/eventLog.js';
 import { createQualityManager } from './render/quality.js';
 import { createCameraRig } from './camera/cameraRig.js';
@@ -122,6 +127,20 @@ const liveSimTuning = {
     ...tuning.passingRad,
     assistCones: { ...tuning.passingRad.assistCones },
   },
+  shooting: {
+    ...tuning.shooting,
+    speeds: { ...tuning.shooting.speeds },
+    aimHeight: { ...tuning.shooting.aimHeight },
+    baseElevDeg: { ...tuning.shooting.baseElevDeg },
+    knuckle: { ...tuning.shooting.knuckle },
+    volley: { ...tuning.shooting.volley },
+    clearance: { ...tuning.shooting.clearance },
+    header: { ...tuning.shooting.header },
+  },
+  shootingRad: {
+    ...tuning.shootingRad,
+    baseElev: { ...tuning.shootingRad.baseElev },
+  },
 };
 
 let matchState = createMatchState(seed, tuning, pitchGeo);
@@ -138,6 +157,7 @@ const ballLabView = createBallLabView(gameScene.scene, tuning);
 const locoLabView = createLocoLabView(gameScene.scene, tuning);
 const possessionView = createPossessionView(gameScene.scene, liveSimTuning);
 const passView = createPassView(gameScene.scene, liveSimTuning);
+const shotView = createShotView(gameScene.scene, pitchGeo);
 const eventLog = createEventLog();
 
 const qualityManager = createQualityManager({
@@ -326,6 +346,8 @@ function cycleControlledPlayer(teamId) {
   switchControlledPlayer(nextIdx);
 }
 
+let pendingGuiPressed = 0;
+
 const loop = createLoop({
   physicsHz: tuning.loop.physicsHz,
   logicHz: tuning.loop.logicHz,
@@ -369,12 +391,14 @@ const loop = createLoop({
       inp.jockey[0] = latestSample.jockey;
       inp.held[0] = latestSample.held;
       if (isFirstSubstepOfFrame) {
-        inp.pressed[0] = deviceInput.consume();
+        inp.pressed[0] = deviceInput.consume() | pendingGuiPressed;
         inp.released[0] = deviceInput.consumeReleased();
+        pendingGuiPressed = 0;
         isFirstSubstepOfFrame = false;
       } else {
-        inp.pressed[0] = 0;
+        inp.pressed[0] = pendingGuiPressed;
         inp.released[0] = 0;
+        pendingGuiPressed = 0;
       }
       if (inp.jockey[0] === 1) {
         inp.jockeyTargetX[0] = matchState.ball.pos[0];
@@ -475,6 +499,7 @@ const loop = createLoop({
     locoLabView.update(matchState, alpha);
     possessionView.update(matchState, alpha, rawDt);
     passView.update(matchState, alpha, rawDt);
+    shotView.update(matchState);
     cameraRig.update(matchState, alpha, rawDt, loop.isPaused());
     debugPanel.update(
       gameScene.engine.getFps(),
@@ -914,6 +939,89 @@ const debugPanel = createDebugPanel({
       if (kind === 'ground14') serve(matchState, idx, 12, 0.15, 14, liveSimTuning);
       else if (kind === 'chest') serve(matchState, idx, 12, 1.5, 15, liveSimTuning);
     });
+  },
+  onShootStatChange: (stat) => {
+    queuedSimActions.push(() => {
+      const idx = findControlledIndex(matchState);
+      if (idx >= 0) matchState.players.shootStat[idx] = stat;
+    });
+  },
+  onShotErrorMultChange: (mult) => {
+    setShootingDebugFlags({ errorMult: mult });
+  },
+  onAimLockChange: (v) => {
+    setShootingDebugFlags({ aimLock: v });
+  },
+  onKnuckleChange: (v) => {
+    setShootingDebugFlags({ knuckle: v });
+  },
+  onShotVisToggle: (vis) => {
+    shotView.setOptions(vis);
+  },
+  onShotDistanceChange: (dist) => {
+    queuedSimActions.push(() => {
+      const idx = findControlledIndex(matchState);
+      if (idx < 0) return;
+      const gx = pitchGeo.halfLength;
+      const pz = matchState.players.pos[idx * 3 + 2];
+      const px = gx - dist;
+      matchState.players.pos[idx * 3] = px;
+      const rot = Math.atan2(-pz, gx - px);
+      matchState.players.rotY[idx] = rot;
+      matchState.players.heading[idx] = rot;
+      if (matchState.ball.possessor === idx) {
+        matchState.ball.pos[0] = px + Math.sin(rot) * liveSimTuning.ballControl.holdDistance;
+        matchState.ball.pos[2] = pz + Math.cos(rot) * liveSimTuning.ballControl.holdDistance;
+      }
+    });
+  },
+  onExecuteShotPreset: (preset) => {
+    queuedSimActions.push(() => {
+      const idx = findControlledIndex(matchState);
+      if (idx < 0) return;
+      if (preset === 'normalTap') requestAction(matchState, idx, BTN_SHOOT, 0.5, true, liveSimTuning, pitchGeo, 1, 0, 0);
+      else if (preset === 'power07') requestAction(matchState, idx, BTN_SHOOT, 0.7, false, liveSimTuning, pitchGeo, 1, 0, 0);
+      else if (preset === 'sweet080') requestAction(matchState, idx, BTN_SHOOT, 0.80, false, liveSimTuning, pitchGeo, 1, 0, 0);
+      else if (preset === 'finesse06') requestAction(matchState, idx, BTN_SHOOT, 0.6, false, liveSimTuning, pitchGeo, 1, 0, FINESSE);
+      else if (preset === 'dip08') requestAction(matchState, idx, BTN_SHOOT, 0.8, false, liveSimTuning, pitchGeo, 1, 0, DIP);
+      else if (preset === 'low06') requestAction(matchState, idx, BTN_SHOOT, 0.6, false, liveSimTuning, pitchGeo, 1, 0, LOW);
+      else if (preset === 'chip04') requestAction(matchState, idx, BTN_SHOOT, 0.4, false, liveSimTuning, pitchGeo, 1, 0, CHIP);
+      else if (preset === 'volley') requestAction(matchState, idx, BTN_SHOOT, 0.6, false, liveSimTuning, pitchGeo, 1, 0, 0);
+      else if (preset === 'headerShot') {
+        if (matchState.ball.possessor >= 0 || matchState.ball.contact === 1) {
+          serve(matchState, idx, 8, 2.05, 12, liveSimTuning);
+        }
+        pendingGuiPressed |= 4;
+      } else if (preset === 'clearance') {
+        requestAction(matchState, idx, BTN_SHOOT, 0.5, true, liveSimTuning, pitchGeo, -1, 0, 0);
+      }
+    });
+  },
+  onShotServe: (kind) => {
+    queuedSimActions.push(() => {
+      const idx = findControlledIndex(matchState);
+      if (idx < 0) return;
+      if (kind === 'cross') serve(matchState, idx, 8, 2.05, 12, liveSimTuning);
+      else if (kind === 'bounce') serve(matchState, idx, 10, 1.4, 12, liveSimTuning);
+      else if (kind === 'waist') serve(matchState, idx, 10, 0.9, 13, liveSimTuning);
+      else if (kind === 'knee') serve(matchState, idx, 10, 0.55, 13, liveSimTuning);
+    });
+  },
+  onFireShotBatch: () => {
+    const idx = findControlledIndex(matchState);
+    const sx = idx >= 0 ? matchState.players.pos[idx * 3] : undefined;
+    const sz = idx >= 0 ? matchState.players.pos[idx * 3 + 2] : undefined;
+    const b = runShotBatch({
+      tuning: liveSimTuning,
+      geometry: pitchGeo,
+      count: 20,
+      dirX: 1,
+      dirZ: 0.08,
+      startX: sx,
+      startZ: sz,
+    });
+    console.table([b]);
+    return `Shots(20): onTgt=${b.onTargetPct.toFixed(0)}% goals=${b.goals} spd=${b.meanSpeed.toFixed(1)} tGoal=${b.meanTimeToGoal.toFixed(2)}s miss=${b.meanMissDist.toFixed(2)}m`;
   },
 });
 

@@ -54,6 +54,10 @@ export function applyKick(
   b.sleeping = 0;
   b.bounceCount = 0;
   b.bounceCooldown = 0;
+  b.flightTime = 0;
+  b.knuckleAmp = 0;
+  b.knuckleFreq = 0;
+  b.knucklePhase = 0;
   b.goalLatched = 0;
   b.lastGoalSide = 0;
   b.netStretch = 0;

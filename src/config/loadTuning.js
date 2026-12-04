@@ -39,6 +39,29 @@ import defaultAnim from './anim.json' with { type: 'json' };
  *     crossElevMin: number,
  *     crossElevMax: number,
  *     assistCones: { high: number, medium: number, low: number, manual: number },
+ *   },
+ *   shootingRad: {
+ *     aimCone: number,
+ *     stretchError: number,
+ *     errorBase: number,
+ *     errorMax: number,
+ *     volleyExtraError: number,
+ *     clearanceElevMin: number,
+ *     clearanceElevMax: number,
+ *     headerElevMin: number,
+ *     headerElevMax: number,
+ *     headerClearElev: number,
+ *     headerSwivelMax: number,
+ *     headerHeightError: number,
+ *     headerBaseError: number,
+ *     baseElev: {
+ *       normal: [number, number],
+ *       power: [number, number],
+ *       finesse: [number, number],
+ *       dip: [number, number],
+ *       low: [number, number],
+ *       chip: [number, number],
+ *     },
  *   }
  * }} TuningConfig
  */
@@ -93,6 +116,18 @@ const UNIT_INTERVAL_KEYS = new Set([
   'lambdaThrough',
   'alpha',
   'overhitCharge',
+  'shootStatDefault',
+  'powerMinCharge',
+  'oneTouchMinCharge',
+  'aimLateralFrac',
+  'aimLockFrac',
+  'aimLockMaxCharge',
+  'sweetSpotMin',
+  'sweetSpotMax',
+  'sweetSpotErrorMult',
+  'powerAccuracyPenalty',
+  'powerAccuracyChargeAbove',
+  'incomingFactor',
 ]);
 
 const NON_NEGATIVE_KEYS = new Set([
@@ -204,6 +239,25 @@ function validateFields(node, path) {
     if (key === 'touchPhaseOffset') {
       if (typeof val !== 'number' || !Number.isFinite(val) || val < -0.5 || val > 0.5) {
         throw new Error(`Invalid tuning value for "${fullPath}": expected number in [-0.5, 0.5], got ${val}`);
+      }
+      continue;
+    }
+    if (
+      Array.isArray(val) &&
+      (path === 'shooting.speeds' ||
+        path === 'shooting.baseElevDeg' ||
+        path === 'shootingRad.baseElev' ||
+        key === 'finesseSpin' ||
+        key === 'dipSpin')
+    ) {
+      if (val.length !== 2 || !Number.isFinite(val[0]) || !Number.isFinite(val[1]) || val[0] < 0 || val[1] < 0) {
+        throw new Error(`Invalid range array for "${fullPath}"`);
+      }
+      continue;
+    }
+    if (fullPath === 'shooting.header.elevMinDeg' || fullPath === 'shootingRad.headerElevMin') {
+      if (typeof val !== 'number' || !Number.isFinite(val) || val < -45 || val > 45) {
+        throw new Error(`Invalid tuning value for "${fullPath}": expected number in [-45, 45], got ${val}`);
       }
       continue;
     }
@@ -338,6 +392,31 @@ export function loadTuning(raw = defaultTuning, rawAnim = defaultAnim) {
       medium: ps.assistLevels.medium.coneDeg * degToRad,
       low: ps.assistLevels.low.coneDeg * degToRad,
       manual: ps.assistLevels.manual.coneDeg * degToRad,
+    },
+  };
+
+  const sh = cloned.shooting;
+  cloned.shootingRad = {
+    aimCone: sh.aimConeDeg * degToRad,
+    stretchError: sh.stretchErrorDeg * degToRad,
+    errorBase: sh.errorDegBase * degToRad,
+    errorMax: sh.errorMaxDeg * degToRad,
+    volleyExtraError: sh.volley.extraErrorDeg * degToRad,
+    clearanceElevMin: sh.clearance.minElevDeg * degToRad,
+    clearanceElevMax: sh.clearance.maxElevDeg * degToRad,
+    headerElevMin: sh.header.elevMinDeg * degToRad,
+    headerElevMax: sh.header.elevMaxDeg * degToRad,
+    headerClearElev: sh.header.clearElevDeg * degToRad,
+    headerSwivelMax: sh.header.swivelMaxDeg * degToRad,
+    headerHeightError: sh.header.heightErrorDeg * degToRad,
+    headerBaseError: sh.header.baseErrorDeg * degToRad,
+    baseElev: {
+      normal: [sh.baseElevDeg.normal[0] * degToRad, sh.baseElevDeg.normal[1] * degToRad],
+      power: [sh.baseElevDeg.power[0] * degToRad, sh.baseElevDeg.power[1] * degToRad],
+      finesse: [sh.baseElevDeg.finesse[0] * degToRad, sh.baseElevDeg.finesse[1] * degToRad],
+      dip: [sh.baseElevDeg.dip[0] * degToRad, sh.baseElevDeg.dip[1] * degToRad],
+      low: [sh.baseElevDeg.low[0] * degToRad, sh.baseElevDeg.low[1] * degToRad],
+      chip: [sh.baseElevDeg.chip[0] * degToRad, sh.baseElevDeg.chip[1] * degToRad],
     },
   };
 

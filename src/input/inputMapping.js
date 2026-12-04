@@ -10,6 +10,25 @@ export const SWITCH = 32;
 export const KNOCKON = 64;
 /** Bit 128: lofted pass / cross (keyboard O, gamepad L3 / button 10). */
 export const LOB = 128;
+/** Held shot modifier bits (no edge events). Priority: FINESSE > DIP > CHIP > LOW. */
+export const FINESSE = 256;
+export const CHIP = 512;
+export const LOW = 1024;
+export const DIP = 2048;
+
+/**
+ * Resolve at most one shot modifier from `held` bits.
+ * Priority: FINESSE > DIP > CHIP > LOW.
+ * @param {number} held
+ * @returns {number}
+ */
+export function resolveShotModifier(held) {
+  if ((held & FINESSE) !== 0) return FINESSE;
+  if ((held & DIP) !== 0) return DIP;
+  if ((held & CHIP) !== 0) return CHIP;
+  if ((held & LOW) !== 0) return LOW;
+  return 0;
+}
 
 const NON_TACKLE_MASK = PASS | THROUGH | SHOOT | SLIDE | SWITCH | LOB;
 
@@ -75,6 +94,10 @@ export function mapKeyboard(keysDown, inputCfg, out = { moveX: 0, moveY: 0, spri
   if (keysDown.has('KeyI')) held |= SLIDE;
   if (keysDown.has('Space')) held |= SWITCH;
   if (keysDown.has('KeyO')) held |= LOB;
+  if (keysDown.has('KeyE')) held |= FINESSE;
+  if (keysDown.has('KeyT')) held |= CHIP;
+  if (keysDown.has('KeyF')) held |= LOW;
+  if (keysDown.has('KeyY')) held |= DIP;
 
   out.moveX = mx;
   out.moveY = my;

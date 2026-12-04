@@ -11,6 +11,7 @@ import {
 } from './state.js';
 import { getFormationPositions } from './formations.js';
 import { emit, EVENT_TYPES } from './events.js';
+import { resetShootingRuntime } from './shooting.js';
 
 /**
  * Reset all 22 players to 4-4-2 kickoff formation and default facings.
@@ -451,9 +452,112 @@ export const SCENARIOS = [
       setPlayerPos(state, 10, 14, 0, 0);
       state.players.rotY[10] = TEAM_B_FACING_Y;
 
-      finalizeScenario(state, 'oneTouchLab', PHASES.OPEN_PLAY);
+  finalizeScenario(state, 'oneTouchLab', PHASES.OPEN_PLAY);
       state.players.heading[9] = TEAM_B_FACING_Y;
       setBallGroundPos(state, -15, 0, tuning);
+      syncPrevTransforms(state);
+    },
+  },
+  {
+    id: 'shootLab',
+    label: '17. Shoot Lab',
+    apply(state, geometry, tuning) {
+      resetShootingRuntime();
+      resetToKickoffFormation(state, geometry);
+      parkPlayers(state, geometry);
+      state.players.controlledBy.fill(-1);
+      state.players.controlledBy[9] = 0;
+
+      const goalB = geometry.getGoalCenter('B');
+      const sx = goalB.x - 22;
+      setPlayerPos(state, 9, sx, 0, 0);
+      state.players.rotY[9] = TEAM_A_FACING_Y;
+
+      // B GK standing on goal line centre (static obstacle)
+      setPlayerPos(state, 11, goalB.x - 0.5, 0, 0);
+      state.players.rotY[11] = TEAM_B_FACING_Y;
+
+      finalizeScenario(state, 'shootLab', PHASES.OPEN_PLAY);
+      setBallGroundPos(state, sx + tuning.ballControl.holdDistance, 0, tuning);
+      state.ball.possessor = 9;
+      syncPrevTransforms(state);
+    },
+  },
+  {
+    id: 'shotTypesLab',
+    label: '18. Shot Types Lab',
+    apply(state, geometry, tuning) {
+      resetShootingRuntime();
+      resetToKickoffFormation(state, geometry);
+      parkPlayers(state, geometry);
+      state.players.controlledBy.fill(-1);
+      state.players.controlledBy[9] = 0;
+
+      const goalB = geometry.getGoalCenter('B');
+      const sx = goalB.x - 20;
+      const sz = 10;
+      setPlayerPos(state, 9, sx, 0, sz);
+      state.players.rotY[9] = Math.atan2(-sz, goalB.x - sx);
+
+      setPlayerPos(state, 11, goalB.x - 0.5, 0, 0);
+      state.players.rotY[11] = TEAM_B_FACING_Y;
+
+      finalizeScenario(state, 'shotTypesLab', PHASES.OPEN_PLAY);
+      const fx = Math.sin(state.players.rotY[9]);
+      const fz = Math.cos(state.players.rotY[9]);
+      setBallGroundPos(state, sx + fx * tuning.ballControl.holdDistance, sz + fz * tuning.ballControl.holdDistance, tuning);
+      state.ball.possessor = 9;
+      syncPrevTransforms(state);
+    },
+  },
+  {
+    id: 'headerLab',
+    label: '19. Header Lab',
+    apply(state, geometry, tuning) {
+      resetShootingRuntime();
+      resetToKickoffFormation(state, geometry);
+      parkPlayers(state, geometry);
+      state.players.controlledBy.fill(-1);
+      state.players.controlledBy[9] = 0;
+
+      const goalB = geometry.getGoalCenter('B');
+      const pen = geometry.getPenaltySpot('B');
+      setPlayerPos(state, 9, pen.x, 0, 0);
+      state.players.rotY[9] = TEAM_A_FACING_Y;
+
+      // Teammate crosser parked on right wing
+      setPlayerPos(state, 7, pen.x - 2, 0, 24);
+      state.players.rotY[7] = Math.atan2(-24, 2);
+
+      // B GK on line
+      setPlayerPos(state, 11, goalB.x - 0.5, 0, 0);
+      state.players.rotY[11] = TEAM_B_FACING_Y;
+
+      finalizeScenario(state, 'headerLab', PHASES.OPEN_PLAY);
+      setBallGroundPos(state, pen.x - 2, 22, tuning);
+      syncPrevTransforms(state);
+    },
+  },
+  {
+    id: 'volleyLab',
+    label: '20. Volley Lab',
+    apply(state, geometry, tuning) {
+      resetShootingRuntime();
+      resetToKickoffFormation(state, geometry);
+      parkPlayers(state, geometry);
+      state.players.controlledBy.fill(-1);
+      state.players.controlledBy[9] = 0;
+
+      const goalB = geometry.getGoalCenter('B');
+      const sx = goalB.x - geometry.penaltyAreaLength;
+      setPlayerPos(state, 9, sx, 0, 0);
+      state.players.rotY[9] = TEAM_A_FACING_Y;
+
+      setPlayerPos(state, 11, goalB.x - 0.5, 0, 0);
+      state.players.rotY[11] = TEAM_B_FACING_Y;
+
+      finalizeScenario(state, 'volleyLab', PHASES.OPEN_PLAY);
+      setBallGroundPos(state, sx - 6, 0, tuning);
       syncPrevTransforms(state);
     },
   },

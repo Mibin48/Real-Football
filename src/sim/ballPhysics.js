@@ -170,7 +170,18 @@ export function stepBall(state, dt, tuning, geometry) {
   for (let sIdx = 0; sIdx < substeps; sIdx++) {
     // a) Airborne vs b) Ground
     if (b.contact === 0) {
+      b.flightTime += subDt;
       computeAirAccel(vel, angVel, tuning, _airAccel);
+      if (b.knuckleAmp > 0) {
+        const hSpd = Math.hypot(vel[0], vel[2]);
+        if (hSpd > 1e-4) {
+          const aLat =
+            b.knuckleAmp *
+            Math.sin(2 * Math.PI * b.knuckleFreq * b.flightTime + b.knucklePhase);
+          _airAccel.x += (-vel[2] / hSpd) * aLat;
+          _airAccel.z += (vel[0] / hSpd) * aLat;
+        }
+      }
 
       // Semi-implicit Euler // spec 2.1
       vel[0] += _airAccel.x * subDt;
@@ -185,6 +196,7 @@ export function stepBall(state, dt, tuning, geometry) {
     } else {
       // On ground: locked on turf, y = r, vy = 0 (no air drag) // spec 2.2
       pos[1] = r;
+      b.knuckleAmp = 0;
       vel[1] = 0;
 
       // Continuous Coulomb slip friction against turf // spec 9.1.2
@@ -278,6 +290,7 @@ export function stepBall(state, dt, tuning, geometry) {
     // 2. Ground collision
     if (pos[1] < r) {
       pos[1] = r;
+      b.knuckleAmp = 0;
       if (vel[1] < 0) {
         const impactVy = -vel[1];
         if (b.bounceCooldown > 0) {

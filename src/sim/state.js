@@ -51,6 +51,22 @@ export const PASS_TYPES = Object.freeze({
 });
 
 /** @readonly */
+export const SHOT_TYPES = Object.freeze({
+  NONE: 0,
+  NORMAL: 1,
+  POWER: 2,
+  FINESSE: 3,
+  DIP: 4,
+  CHIP: 5,
+  LOW: 6,
+  VOLLEY: 7,
+  HEADER_SHOT: 8,
+  HEADER_PASS: 9,
+  CLEARANCE: 10,
+  HEADER_CLEAR: 11,
+});
+
+/** @readonly */
 export const TASKS = Object.freeze({
   NONE: 0,
   RECEIVE: 1,
@@ -118,6 +134,16 @@ export function createMatchState(seed, tuning, geometry) {
   const chargeTime = new Float32Array(playerCount);
   const chargeButton = new Uint8Array(playerCount);
   const queuedType = new Uint8Array(playerCount);
+  const shootStat = new Float32Array(playerCount);
+  const shotType = new Uint8Array(playerCount);
+  const shotModifier = new Uint8Array(playerCount);
+  const jumpY = new Float32Array(playerCount);
+  const jumpVy = new Float32Array(playerCount);
+  const jumpState = new Uint8Array(playerCount);
+  const aerialTarget = new Int8Array(playerCount);
+  const headerTimer = new Float32Array(playerCount);
+  const shotLockout = new Float32Array(playerCount);
+  const sweetSpot = new Uint8Array(playerCount);
   const queuedTimer = new Float32Array(playerCount);
   const queuedCharge = new Float32Array(playerCount);
   const queuedButton = new Uint8Array(playerCount);
@@ -169,6 +195,8 @@ export function createMatchState(seed, tuning, geometry) {
   const ballPos = new Float64Array([0, ballRadius, 0]);
   const ballPrevPos = new Float64Array([0, ballRadius, 0]);
 
+  shootStat.fill(tuning.shooting.shootStatDefault);
+  aerialTarget.fill(-1);
   return {
     meta: {
       seed,
@@ -202,6 +230,11 @@ export function createMatchState(seed, tuning, geometry) {
       passerTeam: -1,
       passFlightTimer: 0,
       passType: 0,
+      knuckleAmp: 0,
+      knuckleFreq: 0,
+      knucklePhase: 0,
+      flightTime: 0,
+      lastShotTeam: -1,
       goalLatched: 0,
       contact: 1,
       bounceCooldown: 0,
@@ -266,6 +299,16 @@ export function createMatchState(seed, tuning, geometry) {
       assistScore,
       receiveTimer,
       laneAvoidTimer,
+      shootStat,
+      shotType,
+      shotModifier,
+      jumpY,
+      jumpVy,
+      jumpState,
+      aerialTarget,
+      headerTimer,
+      shotLockout,
+      sweetSpot,
     },
     inputs: {
       moveX: new Float32Array(inputSlots),
@@ -354,6 +397,15 @@ export function resetPlayersLocomotion(state) {
   p.assistScore.fill(0);
   p.receiveTimer.fill(0);
   p.laneAvoidTimer.fill(0);
+  p.shotType.fill(0);
+  p.shotModifier.fill(0);
+  p.jumpY.fill(0);
+  p.jumpVy.fill(0);
+  p.jumpState.fill(0);
+  p.aerialTarget.fill(-1);
+  p.headerTimer.fill(0);
+  p.shotLockout.fill(0);
+  p.sweetSpot.fill(0);
   clearInputs(state);
 }
 
@@ -400,6 +452,11 @@ export function resetBall(state, tuning, x = 0, z = 0) {
   b.passerTeam = -1;
   b.passFlightTimer = 0;
   b.passType = 0;
+  b.knuckleAmp = 0;
+  b.knuckleFreq = 0;
+  b.knucklePhase = 0;
+  b.flightTime = 0;
+  b.lastShotTeam = -1;
 }
 
 /**
