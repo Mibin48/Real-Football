@@ -592,7 +592,11 @@
       "poor": 0.44,
       "deceptionMult": 0.5,
       "deceptionSpin": 90,
-      "deceptionKnuckle": 0.4
+      "deceptionKnuckle": 0.4,
+      "speedRefLow": 14.0,
+      "speedRefHigh": 32.0,
+      "speedMultLow": 1.18,
+      "speedMultHigh": 0.92
     },
     "dive": {
       "speedStart": 1.5,
@@ -675,6 +679,29 @@
       "hardCornerY": 1.8,
       "hardCornerSaveChance": 0.10
     }
+  },
+  "match": {
+    "realMinutes": 8,
+    "halfGameSeconds": 2700,
+    "humanTeam": 0,
+    "stoppage": { "perGoal": 15, "perCard": 5, "perRed": 15, "maxMinutes": 6 },
+    "freezeSeconds": 0.6,
+    "celebrateSeconds": 3.0,
+    "celebrateSkipAfter": 1.0,
+    "goalSlowMoScale": 0.5,
+    "goalSlowMoSeconds": 1.0,
+    "htFtNoThreatSeconds": 8.0,
+    "finalThirdFrac": 0.3333,
+    "kickoff": { "moveMin": 0.2, "circleRadiusFromGeometry": true, "supportDistance": 2.0 },
+    "throwIn": { "oppDistance": 2.0, "autoSeconds": 5.0, "minPower": 0.3, "speedBase": 6.0, "speedRange": 10.0, "elevDeg": 22, "windup": 0.20, "tapCharge": 0.4, "followSeconds": 0.2, "teleportTaker": true },
+    "goalKick": { "autoSeconds": 8.0, "ballXFromLine": 4.5, "oppOutsideBox": true },
+    "corner": { "autoSeconds": 8.0, "attackers": 6, "defenders": 7, "boxDepth": 9.0, "short": true },
+    "freeKick": { "autoSeconds": 8.0, "oppDistance": 9.15, "wallDist": 9.15, "wallSpacing": 0.7, "wallFar": 2, "wallMid": 3, "wallNear": 5, "farDist": 35, "nearDist": 22, "centralZ": 12, "shootRange": 30, "insetFromLine": 1.0 },
+    "penalty": { "autoSeconds": 8.0, "outsideMargin": 1.0, "resolveSeconds": 4.0 },
+    "advantage": { "enabled": true, "seconds": 2.0, "maxSeverity": 0.55, "inBoxEnabled": false },
+    "offside": { "enabled": true, "interfereEnabled": true, "interfereRadius": 1.5, "interfereOppRadius": 2.0 },
+    "fouls": { "enforce": true, "redRemovesOutfield": true, "keeperRedRecordedOnly": true },
+    "restartAI": { "delayMin": 1.2, "delayMax": 2.5, "shootMaxDist": 30, "penaltyCornerAccuracy": 0.7, "cornerCrossCharge": 0.6 }
   },
   "input": {
     "keyboardWalkScale": 0.4,

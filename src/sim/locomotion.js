@@ -8,9 +8,12 @@ import {
   TASKS,
   TACKLE_STATES,
   GK_STATES,
+  PHASES,
+  ROLES,
 } from './state.js';
 import { resolvePlayerSeparation } from './playerSeparation.js';
 import { emit, EVENT_TYPES } from './events.js';
+import { attackSign, goalXOfTeam } from './sides.js';
 
 const _clampPos = { x: 0, y: 0, z: 0 };
 const _prevSpeeds = new Float64Array(22);
@@ -185,6 +188,20 @@ export function stepPlayers(state, dt, tuning, geometry) {
   }
 
   for (let i = 0; i < count; i++) {
+    if (p.active[i] === 0) {
+      p.speed[i] = 0;
+      p.vel[i * 3] = 0;
+      p.vel[i * 3 + 2] = 0;
+      continue;
+    }
+    if (p.restartRole[i] === 2) {
+      // Wall player stands still until kick
+      p.speed[i] = 0;
+      p.vel[i * 3] = 0;
+      p.vel[i * 3 + 2] = 0;
+      p.animState[i] = LOCO_STATES.IDLE;
+      continue;
+    }
     if (p.knockOnTimer[i] > 0) {
       p.knockOnTimer[i] = Math.max(0, p.knockOnTimer[i] - dt);
     }
@@ -223,6 +240,27 @@ export function stepPlayers(state, dt, tuning, geometry) {
         dirZ /= iLen;
       }
       sprint = p.intentSprint[i];
+    }
+
+    if (state.match?.enabled === 1) {
+      if (state.phase === PHASES.FULL_TIME || state.phase === PHASES.HALF_TIME) {
+        dirX = 0;
+        dirZ = 0;
+        sprint = 0;
+        jockeyFlag = 0;
+      } else if (state.phase === PHASES.GOAL_SCORED) {
+        if (p.restartRole[i] === 5) {
+          dirX = attackSign(state, p.team[i]) * 0.4;
+          dirZ = p.pos[i * 3 + 2] >= 0 ? 0.9 : -0.9;
+          sprint = 0;
+          jockeyFlag = 0;
+        } else {
+          dirX = 0;
+          dirZ = 0;
+          sprint = 0;
+          jockeyFlag = 0;
+        }
+      }
     }
 
     const m = Math.hypot(dirX, dirZ);
@@ -582,6 +620,32 @@ export function stepPlayers(state, dt, tuning, geometry) {
         clamped = true;
       }
     }
+    // Keep GOAL_KICK taker and AI goalkeepers from going inside the goal net
+    const isGoalKickTaker =
+      state.match?.enabled === 1 &&
+      state.phase === PHASES.GOAL_KICK &&
+      i === state.match.takerIndex;
+    if (isGoalKickTaker) {
+      const minX = -geometry.halfLength + cfg.capsuleRadius;
+      const maxX = geometry.halfLength - cfg.capsuleRadius;
+      if (p.pos[i3] < minX) {
+        p.pos[i3] = minX;
+        if (p.vel[i3] < 0) { p.vel[i3] = 0; clamped = true; }
+      } else if (p.pos[i3] > maxX) {
+        p.pos[i3] = maxX;
+        if (p.vel[i3] > 0) { p.vel[i3] = 0; clamped = true; }
+      }
+    } else if (p.role[i] === ROLES.GK && p.controlledBy[i] < 0) {
+      const defendDir = attackSign(state, p.team[i]);
+      const goalX = goalXOfTeam(state, p.team[i], true, geometry);
+      if (defendDir * (p.pos[i3] - goalX) < -cfg.capsuleRadius) {
+        p.pos[i3] = goalX - defendDir * cfg.capsuleRadius;
+        if (p.vel[i3] * defendDir < 0) {
+          p.vel[i3] = 0;
+          clamped = true;
+        }
+      }
+    }
     if (_clampPos.z !== rawZ) {
       p.pos[i3 + 2] = _clampPos.z;
       if ((rawZ > 0 && p.vel[i3 + 2] > 0) || (rawZ < 0 && p.vel[i3 + 2] < 0)) {
@@ -600,6 +664,20 @@ export function stepPlayers(state, dt, tuning, geometry) {
 
   // j) Stamina // spec 4.7
   for (let i = 0; i < count; i++) {
+    if (p.active[i] === 0) {
+      p.speed[i] = 0;
+      p.vel[i * 3] = 0;
+      p.vel[i * 3 + 2] = 0;
+      continue;
+    }
+    if (p.restartRole[i] === 2) {
+      // Wall player stands still until kick
+      p.speed[i] = 0;
+      p.vel[i * 3] = 0;
+      p.vel[i * 3 + 2] = 0;
+      p.animState[i] = LOCO_STATES.IDLE;
+      continue;
+    }
     if (p.knockOnTimer[i] > 0) {
       p.knockOnTimer[i] = Math.max(0, p.knockOnTimer[i] - dt);
     }

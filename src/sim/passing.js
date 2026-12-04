@@ -1,10 +1,11 @@
 // @ts-check
-import { ACTION_STATES, PASS_TYPES, SHOT_TYPES, ACTION_CLIPS, TASKS, LOCO_STATES, actionClipKindForPass, chooseKickFoot } from './state.js';
+import { ACTION_STATES, PASS_TYPES, SHOT_TYPES, ACTION_CLIPS, TASKS, LOCO_STATES, PHASES, actionClipKindForPass, chooseKickFoot } from './state.js';
 import { emit, EVENT_TYPES, PASS_CANCEL_REASONS, RELEASE_REASONS } from './events.js';
 import { nextFloat } from './rng.js';
 import { applyKick } from './ballActions.js';
 import { rollingSpinFor } from './dribbleMath.js';
 import { predictBallPath } from './ballPredict.js';
+import { attackSign } from './sides.js';
 import {
   BTN_SHOOT,
   sampleShotModifier,
@@ -769,6 +770,15 @@ export function stepPassingLogic(state, tuning, geometry) {
  * @param {import('./PitchGeometry.js').PitchGeometry} geometry
  */
 export function stepActions(state, dt, tuning, geometry) {
+  if (
+    state.match?.enabled === 1 &&
+    (state.phase === PHASES.FULL_TIME ||
+      state.phase === PHASES.HALF_TIME ||
+      state.phase === PHASES.GOAL_SCORED ||
+      state.phase === PHASES.OUT_OF_BOUNDS)
+  ) {
+    return;
+  }
   const ps = tuning.passing;
   const sh = tuning.shooting;
   if (!ps.enabled && !sh.enabled) return;
@@ -962,7 +972,7 @@ export function stepActions(state, dt, tuning, geometry) {
             }
           } else {
             const team = p.team[i];
-            const attackDir = team === 0 ? 1 : -1;
+            const attackDir = attackSign(state, team);
             computeCrossInfo(
               p.pos[i * 3],
               p.pos[i * 3 + 2],
@@ -1050,7 +1060,7 @@ export function stepActions(state, dt, tuning, geometry) {
         startShotWindup(state, i, c, isTap, modBit, sx, sz, true, tuning, geometry);
       } else {
         const team = p.team[i];
-        const attackDir = team === 0 ? 1 : -1;
+        const attackDir = attackSign(state, team);
         computeCrossInfo(p.pos[i * 3], p.pos[i * 3 + 2], sz, attackDir, geometry, tuning, state, i, 1, _crossOut);
         resolveTypeAndCharge(p.queuedButton[i], holdT, _crossOut.inZone, tuning, _resolveOut);
 
@@ -1086,7 +1096,7 @@ export function stepActions(state, dt, tuning, geometry) {
           p.chargeButton[i] = 0;
           emit(state, EVENT_TYPES.PASS_CANCELLED, PASS_CANCEL_REASONS.SHOT_CANCELLED, 0, 0, 0, i, -1);
         } else {
-          const attackDir = p.team[i] === 0 ? 1 : -1;
+          const attackDir = attackSign(state, p.team[i]);
           const aimX = (attackDir > 0 ? geometry.halfLength : -geometry.halfLength) - p.pos[i * 3];
           const aimZ = -p.pos[i * 3 + 2];
           const aimAngle = Math.atan2(aimX, aimZ);

@@ -1,5 +1,5 @@
 // @ts-check
-import { LOCO_STATES, ACTION_STATES, ACTION_CLIPS, TACKLE_STATES, GK_STATES } from './state.js';
+import { LOCO_STATES, ACTION_STATES, ACTION_CLIPS, TACKLE_STATES, GK_STATES, PHASES } from './state.js';
 import { computeVSprintMax } from './locomotion.js';
 import { nextFloat } from './rng.js';
 import {
@@ -46,6 +46,15 @@ function sampleGaussian(rng) {
  * @param {import('./PitchGeometry.js').PitchGeometry} _geometry
  */
 export function stepBallControl(state, dt, tuning, _geometry) {
+  if (
+    state.match?.enabled === 1 &&
+    (state.phase === PHASES.FULL_TIME ||
+      state.phase === PHASES.HALF_TIME ||
+      state.phase === PHASES.GOAL_SCORED ||
+      state.phase === PHASES.OUT_OF_BOUNDS)
+  ) {
+    return;
+  }
   const bc = tuning.ballControl;
   if (!bc.enabled) return;
 
@@ -154,8 +163,15 @@ export function stepBallControl(state, dt, tuning, _geometry) {
   let bestDeflectNy = 0;
   let bestDeflectNz = 0;
 
+  const isDeadBall = state.match?.enabled === 1 && state.match.deadBall === 1;
+  const takerIdx = isDeadBall ? state.match.takerIndex : -1;
+
   for (let i = 0; i < count; i++) {
     if (i === curPoss) continue;
+    if (p.active[i] === 0) continue;
+    if (isDeadBall && i !== takerIdx) continue;
+    const gks = p.gkState[i];
+    if (gks === GK_STATES.REACT || gks === GK_STATES.DIVE || gks === GK_STATES.RECOVER) continue;
     const ts = p.tackleState[i];
     if (
       ts === TACKLE_STATES.SLIDE ||

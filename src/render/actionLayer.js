@@ -260,7 +260,7 @@ export function createActionLayer(instances, charManifest, tuning) {
         continue;
       }
 
-      if (activeKind === ACTION_CLIPS.TACKLE_STAND) {
+      if (activeKind === ACTION_CLIPS.TACKLE_STAND || activeKind === ACTION_CLIPS.THROW) {
         if (activeGroupKey[i]) {
           const oldG = grpMap[activeGroupKey[i]];
           if (oldG) {
@@ -269,15 +269,24 @@ export function createActionLayer(instances, charManifest, tuning) {
           }
           activeGroupKey[i] = '';
         }
-        pPose.clipKind = ACTION_CLIPS.TACKLE_STAND;
+        pPose.clipKind = activeKind;
         pPose.clipTime = 0;
         pPose.weight = 1;
-        pPose.phase = 'tackle';
+        pPose.phase = activeKind === ACTION_CLIPS.THROW ? 'throw' : 'tackle';
         pPose.speedRatio = 1;
-        pPose.clipName = 'procedural_tackle';
+        pPose.clipName = activeKind === ACTION_CLIPS.THROW ? 'procedural_throw' : 'procedural_tackle';
         pPose.usedProcedural = true;
         pPose.stripRootY = false;
-        playerTau[i] = p.tackleState[i] === 2 ? 1.0 : p.stretchTimer[i] > 0 ? 0.85 : 0.6;
+        playerTau[i] =
+          activeKind === ACTION_CLIPS.THROW
+            ? p.actionState[i] === ACTION_STATES.FOLLOW
+              ? 1.5
+              : 0.7
+            : p.tackleState[i] === 2
+              ? 1.0
+              : p.stretchTimer[i] > 0
+                ? 0.85
+                : 0.6;
         continue;
       }
 

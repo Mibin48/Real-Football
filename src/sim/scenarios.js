@@ -271,28 +271,33 @@ export const SCENARIOS = [
       finalizeScenario(state, 'gk1v1', PHASES.OPEN_PLAY);
     },
   },
-  // TODO: Offside scenario does not reflect the real rule — see docs/KNOWN_ISSUES.md (fix in Phase 8).
   {
-    id: 'offsideTrap',
-    label: '8. Offside Trap',
+    id: 'offsideLab',
+    label: '8. Offside Lab',
     apply(state, geometry, tuning) {
       resetToKickoffFormation(state, geometry);
+      state.players.controlledBy.fill(-1);
+      state.players.controlledBy[5] = 0;
 
-      // Team B back 4 (12..15) aligned at same X = 5 m inside B's half
-      const lineX = 5;
+      // Team B back 4 (12..15) level at 12 m inside B's half; B keeper (11) on the line
+      const lineX = 12;
       const zSpread = [-15, -5, 5, 15];
       for (let k = 0; k < 4; k++) {
         setPlayerPos(state, 12 + k, lineX, 0, zSpread[k]);
       }
+      const goalB = geometry.getGoalCenter('B');
+      setPlayerPos(state, 11, goalB.x - 0.5, 0, 0);
 
-      // Team A striker (index 9) 1.5 m beyond them toward B's goal
-      setPlayerPos(state, 9, lineX + 1.5, 0, 2);
+      // Team A striker (index 9) 3 m beyond the line (offside position)
+      setPlayerPos(state, 9, lineX + 3.0, 0, 2);
 
       // Team A midfielder (index 5) with ball at halfway line
       setPlayerPos(state, 5, 0, 0, -2);
+      finalizeScenario(state, 'offsideLab', PHASES.OPEN_PLAY);
       setBallGroundPos(state, 0.5, -2, tuning);
-
-      finalizeScenario(state, 'offsideTrap', PHASES.OPEN_PLAY);
+      state.ball.possessor = 5;
+      state.match.enabled = 1;
+      syncPrevTransforms(state);
     },
   },
   {
@@ -634,6 +639,130 @@ export const SCENARIOS = [
       finalizeScenario(state, 'gkLab', PHASES.OPEN_PLAY);
       setBallGroundPos(state, sx + tuning.ballControl.holdDistance, 0, tuning);
       state.ball.possessor = 9;
+      syncPrevTransforms(state);
+    },
+  },
+  {
+    id: 'matchKickoff',
+    label: '24. Match Kickoff',
+    apply(state, geometry, tuning) {
+      resetToKickoffFormation(state, geometry);
+      finalizeScenario(state, 'matchKickoff', PHASES.PRE_MATCH);
+      state.match.enabled = 1;
+      state.match.kickoffTeam = 0;
+      syncPrevTransforms(state);
+    },
+  },
+  {
+    id: 'foulLab',
+    label: '25. Foul Lab',
+    apply(state, geometry, tuning) {
+      resetToKickoffFormation(state, geometry);
+      parkPlayers(state, geometry);
+      state.players.controlledBy.fill(-1);
+      state.players.controlledBy[14] = 0;
+      const goalB = geometry.getGoalCenter('B');
+      setPlayerPos(state, 9, 0, 0, 0);
+      state.players.rotY[9] = TEAM_A_FACING_Y;
+      setPlayerPos(state, 14, -4, 0, 0);
+      state.players.rotY[14] = TEAM_A_FACING_Y;
+      setPlayerPos(state, 11, goalB.x - 0.5, 0, 0);
+      state.players.rotY[11] = TEAM_B_FACING_Y;
+      finalizeScenario(state, 'foulLab', PHASES.OPEN_PLAY);
+      setBallGroundPos(state, tuning.ballControl.holdDistance, 0, tuning);
+      state.ball.possessor = 9;
+      state.match.enabled = 1;
+      syncPrevTransforms(state);
+    },
+  },
+  {
+    id: 'boxFoulLab',
+    label: '26. Box Foul Lab',
+    apply(state, geometry, tuning) {
+      resetToKickoffFormation(state, geometry);
+      parkPlayers(state, geometry);
+      state.players.controlledBy.fill(-1);
+      state.players.controlledBy[14] = 0;
+      const goalB = geometry.getGoalCenter('B');
+      const pen = geometry.getPenaltySpot('B');
+      setPlayerPos(state, 9, pen.x, 0, 0);
+      state.players.rotY[9] = TEAM_A_FACING_Y;
+      setPlayerPos(state, 14, pen.x - 3, 0, 0);
+      state.players.rotY[14] = TEAM_A_FACING_Y;
+      setPlayerPos(state, 11, goalB.x - 0.5, 0, 0);
+      state.players.rotY[11] = TEAM_B_FACING_Y;
+      finalizeScenario(state, 'boxFoulLab', PHASES.OPEN_PLAY);
+      setBallGroundPos(state, pen.x + tuning.ballControl.holdDistance, 0, tuning);
+      state.ball.possessor = 9;
+      state.match.enabled = 1;
+      syncPrevTransforms(state);
+    },
+  },
+  {
+    id: 'advantageLab',
+    label: '27. Advantage Lab',
+    apply(state, geometry, tuning) {
+      resetToKickoffFormation(state, geometry);
+      parkPlayers(state, geometry);
+      state.players.controlledBy.fill(-1);
+      state.players.controlledBy[9] = 0;
+      const goalB = geometry.getGoalCenter('B');
+      setPlayerPos(state, 9, 10, 0, 0);
+      state.players.rotY[9] = TEAM_A_FACING_Y;
+      setPlayerPos(state, 14, 12, 0, -2.5);
+      state.players.rotY[14] = TEAM_B_FACING_Y;
+      setPlayerPos(state, 11, goalB.x - 0.5, 0, 0);
+      state.players.rotY[11] = TEAM_B_FACING_Y;
+      finalizeScenario(state, 'advantageLab', PHASES.OPEN_PLAY);
+      setBallGroundPos(state, 10 + tuning.ballControl.holdDistance, 0, tuning);
+      state.ball.possessor = 9;
+      state.match.enabled = 1;
+      syncPrevTransforms(state);
+    },
+  },
+  {
+    id: 'outLab',
+    label: '28. Out-of-Play Lab',
+    apply(state, geometry, tuning) {
+      resetToKickoffFormation(state, geometry);
+      parkPlayers(state, geometry);
+      state.players.controlledBy.fill(-1);
+      state.players.controlledBy[9] = 0;
+      setPlayerPos(state, 9, 10, 0, geometry.halfWidth - 3.0);
+      state.players.rotY[9] = 0;
+      setPlayerPos(state, 14, 15, 0, geometry.halfWidth - 5.0);
+      finalizeScenario(state, 'outLab', PHASES.OPEN_PLAY);
+      setBallGroundPos(state, 10, geometry.halfWidth - 2.5, tuning);
+      state.ball.possessor = 9;
+      state.match.enabled = 1;
+      syncPrevTransforms(state);
+    },
+  },
+  {
+    id: 'clockLab',
+    label: '29. Clock / Half-Time Lab',
+    apply(state, geometry, tuning) {
+      resetToKickoffFormation(state, geometry);
+      finalizeScenario(state, 'clockLab', PHASES.OPEN_PLAY);
+      state.match.enabled = 1;
+      state.match.live = 1;
+      state.match.clockRunning = 1;
+      state.clock.gameSeconds = 2690;
+      syncPrevTransforms(state);
+    },
+  },
+  {
+    id: 'fullTimeLab',
+    label: '30. Full-Time Lab',
+    apply(state, geometry, tuning) {
+      resetToKickoffFormation(state, geometry);
+      finalizeScenario(state, 'fullTimeLab', PHASES.OPEN_PLAY);
+      state.match.enabled = 1;
+      state.match.half = 2;
+      state.match.flip = 1;
+      state.match.live = 1;
+      state.match.clockRunning = 1;
+      state.clock.gameSeconds = 5390;
       syncPrevTransforms(state);
     },
   },

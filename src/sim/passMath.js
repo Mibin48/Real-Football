@@ -1,6 +1,7 @@
 // @ts-check
 import { computeAirAccel, rollingDecelAt } from './ballPhysics.js';
 import { ROLES } from './state.js';
+import { attackSign } from './sides.js';
 
 const _simPos = new Float64Array(3);
 const _simVel = new Float64Array(3);
@@ -429,7 +430,7 @@ export function computeAssist(state, passerIdx, stickX, stickZ, passKind, prevTa
   const px = p.pos[i3];
   const pz = p.pos[i3 + 2];
   const team = p.team[passerIdx];
-  const attackDir = team === 0 ? 1 : -1;
+  const attackDir = attackSign(state, team);
 
   const stickMag = Math.hypot(stickX, stickZ);
   const useStick = stickMag > 0.35;

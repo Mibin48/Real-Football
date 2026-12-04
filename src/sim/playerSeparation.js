@@ -38,12 +38,14 @@ export function resolvePlayerSeparation(state, tuning) {
 
   for (let iter = 0; iter < 2; iter++) {
     for (let i = 0; i < count - 1; i++) {
+      if (p.active[i] === 0) continue;
       const i3 = i * 3;
       const iProne =
         p.tackleState[i] === TACKLE_STATES.SLIDE ||
         p.tackleState[i] === TACKLE_STATES.GETUP ||
         p.tackleState[i] === TACKLE_STATES.FALL;
       for (let j = i + 1; j < count; j++) {
+        if (p.active[j] === 0) continue;
         if (p.team[i] !== p.team[j]) {
           const jProne =
             p.tackleState[j] === TACKLE_STATES.SLIDE ||

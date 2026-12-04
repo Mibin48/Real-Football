@@ -12,6 +12,7 @@ import { emit, EVENT_TYPES } from './events.js';
 import { nextFloat } from './rng.js';
 import { predictBallPath } from './ballPredict.js';
 import { applyKick } from './ballActions.js';
+import { attackSign, goalXOfTeam } from './sides.js';
 import {
   clamp,
   lerp,
@@ -39,6 +40,8 @@ const _gkIndices = [0, 11];
 const _boxFoulCooldown = new Float32Array(22);
 const _saveCooldown = new Float32Array(22);
 const _lastShotTouchTick = new Int32Array(22);
+const _reactDelay = new Float32Array(22);
+const _diveUrgency = new Float32Array(22);
 
 /**
  * Helper: distance from point `(px, pz)` to segment `(ax, az)-(bx, bz)`.
@@ -80,12 +83,15 @@ export function stepGoalkeepersLogic(state, tuning, geometry) {
 
   for (let idx = 0; idx < 2; idx++) {
     const gk = _gkIndices[idx];
-    if (p.controlledBy[gk] >= 0) continue;
+    if (p.controlledBy[gk] >= 0 || p.active[gk] === 0) continue;
+    if (state.match?.enabled === 1 && state.match.deadBall === 1 && p.gkState[gk] !== GK_STATES.PENALTY_SET) {
+      continue;
+    }
 
     const gks = p.gkState[gk];
     const team = p.team[gk];
-    const defendDir = team === 0 ? 1 : -1;
-    const goalX = team === 0 ? -geometry.halfLength : geometry.halfLength;
+    const defendDir = attackSign(state, team);
+    const goalX = goalXOfTeam(state, team, true, geometry);
     const gkX = p.pos[gk * 3];
     const gkZ = p.pos[gk * 3 + 2];
 
@@ -269,14 +275,17 @@ export function stepGoalkeepers(state, dt, tuning, geometry) {
 
   for (let idx = 0; idx < 2; idx++) {
     const gk = _gkIndices[idx];
-    if (p.controlledBy[gk] >= 0) continue;
+    if (p.controlledBy[gk] >= 0 || p.active[gk] === 0) continue;
+    if (state.match?.enabled === 1 && state.match.deadBall === 1 && p.gkState[gk] !== GK_STATES.PENALTY_SET) {
+      continue;
+    }
 
     if (p.gkLock[gk] > 0) p.gkLock[gk] = Math.max(0, p.gkLock[gk] - dt);
 
     const team = p.team[gk];
     const oppTeam = 1 - team;
-    const defendDir = team === 0 ? 1 : -1;
-    const goalX = team === 0 ? -geometry.halfLength : geometry.halfLength;
+    const defendDir = attackSign(state, team);
+    const goalX = goalXOfTeam(state, team, true, geometry);
     const gk3 = gk * 3;
     const gkX = p.pos[gk3];
     const gkZ = p.pos[gk3 + 2];
@@ -306,6 +315,19 @@ export function stepGoalkeepers(state, dt, tuning, geometry) {
             state.discipline.lastFoulTick = state.meta.tick;
             state.discipline.lastFoulSeverity = 0.5;
             emit(state, EVENT_TYPES.FOUL_CALLED, 0.5, 0, gkX, gkZ, j, gk);
+            if (state.match?.enabled === 1 && state.match.deadBall === 0) {
+              const pf = state.match.pendingFoul;
+              if (pf.has === 0 || 0.5 > pf.severity) {
+                pf.has = 1;
+                pf.fouler = j;
+                pf.victim = gk;
+                pf.severity = 0.5;
+                pf.x = gkX;
+                pf.z = gkZ;
+                pf.tick = state.meta.tick;
+                pf.card = 0;
+              }
+            }
           }
         }
       }
@@ -365,13 +387,14 @@ export function stepGoalkeepers(state, dt, tuning, geometry) {
       }
     }
 
-    // 2.5) Close-range body block during SET / RUSH / CLOSE_DOWN / REACT
+    // 2.5) Close-range body block during SET / RUSH / CLOSE_DOWN / REACT / early DIVE
     if (
       _saveCooldown[gk] === 0 &&
       (gks === GK_STATES.SET ||
         gks === GK_STATES.RUSH ||
         gks === GK_STATES.CLOSE_DOWN ||
-        gks === GK_STATES.REACT) &&
+        gks === GK_STATES.REACT ||
+        (gks === GK_STATES.DIVE && p.gkDiveTime[gk] < diveCfg.extendSeconds)) &&
       b.possessor === -1 &&
       b.goalLatched === 0 &&
       bSpd >= 4.0 &&
@@ -392,7 +415,7 @@ export function stepGoalkeepers(state, dt, tuning, geometry) {
         gkZ,
         _segParams
       );
-      const bodyRad = capRad + ballRad;
+      const bodyRad = capRad + ballRad + diveCfg.tolerance;
       if (bodyDistSq <= bodyRad * bodyRad) {
         const crossedSameTick =
           defendDir === 1 ? b.prevPos[0] > goalX && bx <= goalX : b.prevPos[0] < goalX && bx >= goalX;
@@ -491,7 +514,12 @@ export function stepGoalkeepers(state, dt, tuning, geometry) {
         const angMag = Math.hypot(b.angVel[0], b.angVel[1], b.angVel[2]);
         const deception = computeShotDeception(angMag, b.knuckleAmp, reactCfg);
         const tReact =
-          computeReactionDelay(p.gkReflex[gk], deception, reactCfg) * (canReplanDeflect ? 0.5 : 1.0);
+          computeReactionDelay(p.gkReflex[gk], deception, reactCfg, bSpd) * (canReplanDeflect ? 0.5 : 1.0);
+        const spdLow = reactCfg.speedRefLow ?? 14.0;
+        const spdHigh = reactCfg.speedRefHigh ?? 32.0;
+        const spdT = clamp((bSpd - spdLow) / Math.max(1e-6, spdHigh - spdLow), 0, 1);
+        _reactDelay[gk] = tReact;
+        _diveUrgency[gk] = lerp(0.9, 1.08, spdT);
         p.gkState[gk] = GK_STATES.REACT;
         p.gkReact[gk] = tReact;
         p.gkHandsY[gk] = crossY;
@@ -504,17 +532,15 @@ export function stepGoalkeepers(state, dt, tuning, geometry) {
       }
     }
 
-    // 4) REACT countdown -> start DIVE
+    // 4) REACT countdown -> start DIVE (gated by arrivalT so slow shots don't dive prematurely)
     if (gks === GK_STATES.REACT) {
       p.gkReact[gk] = Math.max(0, p.gkReact[gk] - dt);
-      p.intentX[gk] = 0;
-      p.intentZ[gk] = 0;
-      p.speedCap[gk] = 0.5;
-      p.rotY[gk] = Math.atan2(bz - gkZ, bx - gkX);
-      if (p.gkReact[gk] <= 0) {
+      p.gkTimer[gk] = Math.max(0, p.gkTimer[gk] - dt);
+      p.rotY[gk] = Math.atan2(bx - gkX, bz - gkZ);
+      const arrivalT = p.gkTimer[gk];
+      if (p.gkReact[gk] <= 0 && arrivalT <= diveCfg.maxSeconds) {
         const crossY = p.gkHandsY[gk];
         const crossZ = p.gkTargetZ[gk];
-        const arrivalT = p.gkTimer[gk];
         const latZ = crossZ - gkZ;
         const shotDist = Math.hypot(bx - gkX, bz - gkZ);
         const kind = classifyDiveKind(
@@ -522,8 +548,8 @@ export function stepGoalkeepers(state, dt, tuning, geometry) {
           crossY,
           shotDist,
           bSpd,
-          arrivalT,
-          0.25,
+          arrivalT + (_reactDelay[gk] || 0.25),
+          _reactDelay[gk] || 0.25,
           diveCfg,
           reflexCfg
         );
@@ -539,6 +565,22 @@ export function stepGoalkeepers(state, dt, tuning, geometry) {
           p.jumpVy[gk] = p.jumpVy0[gk];
         }
         emit(state, EVENT_TYPES.GK_DIVE, p.gkReact[gk], kind, dirZ, arrivalT, gk, -1);
+      } else if (p.gkReact[gk] <= 0) {
+        // Ball is still far away (slow shot): track across goal mouth before committing to dive
+        const latZ = p.gkTargetZ[gk] - gkZ;
+        if (Math.abs(latZ) > posCfg.arriveRadius) {
+          p.intentX[gk] = 0;
+          p.intentZ[gk] = Math.sign(latZ);
+          p.speedCap[gk] = posCfg.lateralSpeed;
+        } else {
+          p.intentX[gk] = 0;
+          p.intentZ[gk] = 0;
+          p.speedCap[gk] = 0.5;
+        }
+      } else {
+        p.intentX[gk] = 0;
+        p.intentZ[gk] = 0;
+        p.speedCap[gk] = 0.5;
       }
       continue;
     }

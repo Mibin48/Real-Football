@@ -1,6 +1,7 @@
 // @ts-check
 import { emit, EVENT_TYPES } from './events.js';
 import { PHASES } from './state.js';
+import { teamDefendingSide } from './sides.js';
 import {
   sweepBallAgainstGoals,
   resolveGoalPostHit,
@@ -377,7 +378,9 @@ export function stepBall(state, dt, tuning, geometry) {
       b.goalLatched = 1;
       b.lastGoalSide = Math.sign(pos[0]);
       state.phase = PHASES.GOAL_SCORED;
-      if (pos[0] > 0) {
+      const concededSide = pos[0] > 0 ? 'B' : 'A';
+      const scoringTeam = 1 - teamDefendingSide(state, concededSide);
+      if (scoringTeam === 0) {
         state.score.A++;
       } else {
         state.score.B++;
@@ -390,7 +393,7 @@ export function stepBall(state, dt, tuning, geometry) {
         0,
         0,
         b.lastTouchPlayer,
-        pos[0] > 0 ? 0 : 1
+        scoringTeam
       );
     }
   }

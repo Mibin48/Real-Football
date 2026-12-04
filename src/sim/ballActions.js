@@ -1,5 +1,6 @@
 // @ts-check
 import { emit, EVENT_TYPES } from './events.js';
+import { recordKickOffside } from './offside.js';
 
 /**
  * Apply an instantaneous kick to the ball with velocity and spin (zero allocation).
@@ -65,4 +66,5 @@ export function applyKick(
   b.lastTouchPlayer = player;
 
   emit(state, EVENT_TYPES.BALL_KICKED, speed, elevationDeg, azimuthDeg, 0, player);
+  recordKickOffside(state, team, player, tuning);
 }

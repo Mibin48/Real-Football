@@ -41,6 +41,7 @@ describe('gkMath', () => {
     expect(computeReactionDelay(0.75, 0, react)).toBeCloseTo(0.275, 4);
     expect(computeReactionDelay(0.0, 0, react)).toBeCloseTo(0.44, 4);
     expect(computeReactionDelay(0.75, 1.0, react)).toBeCloseTo(0.4125, 4);
+    expect(computeReactionDelay(1.0, 0, react, 32)).toBeLessThan(computeReactionDelay(1.0, 0, react, 14));
 
     const cov = diveCoverageAt(0.5, 1.0, tuning.goalkeeper.dive);
     expect(cov).toBeGreaterThanOrEqual(2.5);

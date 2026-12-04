@@ -3,6 +3,7 @@ import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder.js';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js';
 import { Color3 } from '@babylonjs/core/Maths/math.color.js';
 import { GK_STATES } from '../sim/state.js';
+import { goalXOfTeam } from '../sim/sides.js';
 
 const _gkIndices = [0, 11];
 
@@ -91,7 +92,7 @@ export function createGkView(scene, tuning, geometry) {
       }
 
       if ((gks === GK_STATES.REACT || gks === GK_STATES.DIVE) && p.gkPlannedSave[gk] === 1) {
-        const goalX = p.team[gk] === 0 ? -geometry.halfLength : geometry.halfLength;
+        const goalX = goalXOfTeam(state, p.team[gk], true, geometry);
         crossMarker.position.set(goalX, p.gkHandsY[gk], p.gkTargetZ[gk]);
         showCross = true;
       }

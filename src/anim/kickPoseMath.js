@@ -119,6 +119,23 @@ export function computeKickPose(kind, tau, foot, cfg, out) {
     return;
   }
 
+  if (kind === 10) {
+    // THROW procedural overhead throw-in pose
+    const u = clamp(tau, 0, 2);
+    if (u <= 1) {
+      const s = u * u * (3 - 2 * u);
+      out.torsoPitch = -0.35 * s;
+      out.armSwing = -1.6 * s;
+      out.neckFlex = -0.15 * s;
+    } else {
+      const s = (u - 1) * (u - 1) * (3 - 2 * (u - 1));
+      out.torsoPitch = -0.35 + 0.70 * s;
+      out.armSwing = -1.6 + 2.4 * s;
+      out.neckFlex = -0.15 + 0.25 * s;
+    }
+    return;
+  }
+
   // Kicks: PASS_SHORT (1), PASS_LOFT (2), SHOT (3), VOLLEY (4)
   out.kickHipPitch = eval3Keys(c.kickHipPitch, tau);
   out.kickKneeFlex = eval3Keys(c.kickKneeFlex, tau);

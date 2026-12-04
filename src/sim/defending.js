@@ -7,6 +7,7 @@ import {
   TACKLE_STATES,
   TACKLE_OUTCOMES,
   GK_STATES,
+  PHASES,
 } from './state.js';
 import { emit, EVENT_TYPES, RELEASE_REASONS } from './events.js';
 import { nextFloat } from './rng.js';
@@ -197,6 +198,19 @@ function applySlideFoul(state, fouler, victim, relSpeed, playerFirst, tuning) {
   }
 
   emit(state, EVENT_TYPES.FOUL_CALLED, sev, cardFlag, fx, fz, fouler, victim);
+  if (state.match?.enabled === 1 && state.match.deadBall === 0) {
+    const pf = state.match.pendingFoul;
+    if (pf.has === 0 || sev > pf.severity) {
+      pf.has = 1;
+      pf.fouler = fouler;
+      pf.victim = victim;
+      pf.severity = sev;
+      pf.x = fx;
+      pf.z = fz;
+      pf.tick = state.meta.tick;
+      pf.card = cardFlag;
+    }
+  }
 
   if (state.ball.possessor === victim) {
     state.ball.possessor = -1;
@@ -265,6 +279,15 @@ function applyCleanSlideKnock(state, slider, tuning) {
  * @param {import('./PitchGeometry.js').PitchGeometry} _geometry
  */
 export function stepDefending(state, dt, tuning, _geometry) {
+  if (
+    state.match?.enabled === 1 &&
+    (state.phase === PHASES.FULL_TIME ||
+      state.phase === PHASES.HALF_TIME ||
+      state.phase === PHASES.GOAL_SCORED ||
+      state.phase === PHASES.OUT_OF_BOUNDS)
+  ) {
+    return;
+  }
   const df = tuning.defending;
   const p = state.players;
   const b = state.ball;
@@ -285,6 +308,7 @@ export function stepDefending(state, dt, tuning, _geometry) {
   }
 
   if (!df.enabled) return;
+  if (state.match?.enabled === 1 && state.match.deadBall === 1) return;
 
   // Process human tackle / poke / slide edge requests
   for (let i = 0; i < count; i++) {
@@ -586,6 +610,15 @@ export function stepDefending(state, dt, tuning, _geometry) {
  * @param {Readonly<import('../config/loadTuning.js').TuningConfig>} tuning
  */
 export function stepAutoSwitch(state, tuning) {
+  if (
+    state.match?.enabled === 1 &&
+    (state.phase === PHASES.FULL_TIME ||
+      state.phase === PHASES.HALF_TIME ||
+      state.phase === PHASES.GOAL_SCORED ||
+      state.phase === PHASES.OUT_OF_BOUNDS)
+  ) {
+    return;
+  }
   const asCfg = tuning.defending.autoSwitch;
   if (!asCfg.enabled) return;
   const p = state.players;

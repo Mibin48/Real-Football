@@ -42,6 +42,10 @@ import { requestTackle, requestSlide } from './sim/defending.js';
 import { createDefendView } from './render/defendView.js';
 import { createGkView } from './render/gkView.js';
 import { createBodyPoseView } from './render/bodyPose.js';
+import { createMatchView } from './render/matchView.js';
+import { createScoreboard } from './ui/scoreboard.js';
+import { executeRestartFor } from './sim/restartAI.js';
+import { setupKickoff } from './sim/restarts.js';
 import { runGkShotBatch, runPenaltySeries } from './tools/gkScripts.js';
 import { applyRunnerLabIntents } from './tools/passScripts.js';
 import { runShotBatch } from './tools/shotScripts.js';
@@ -172,6 +176,20 @@ const liveSimTuning = {
     distribution: { ...tuning.goalkeeper.distribution },
     penalty: { ...tuning.goalkeeper.penalty },
   },
+  match: {
+    ...tuning.match,
+    stoppage: { ...tuning.match.stoppage },
+    kickoff: { ...tuning.match.kickoff },
+    throwIn: { ...tuning.match.throwIn },
+    goalKick: { ...tuning.match.goalKick },
+    corner: { ...tuning.match.corner },
+    freeKick: { ...tuning.match.freeKick },
+    penalty: { ...tuning.match.penalty },
+    advantage: { ...tuning.match.advantage },
+    offside: { ...tuning.match.offside },
+    fouls: { ...tuning.match.fouls },
+    restartAI: { ...tuning.match.restartAI },
+  },
 };
 
 let matchState = createMatchState(seed, tuning, pitchGeo);
@@ -191,6 +209,8 @@ const passView = createPassView(gameScene.scene, liveSimTuning);
 const shotView = createShotView(gameScene.scene, pitchGeo);
 const defendView = createDefendView(gameScene.scene, liveSimTuning);
 const gkView = createGkView(gameScene.scene, liveSimTuning, pitchGeo);
+const matchView = createMatchView(gameScene.scene, pitchGeo);
+const scoreboard = createScoreboard();
 const eventLog = createEventLog();
 
 const qualityManager = createQualityManager({
@@ -234,6 +254,8 @@ function onSimEventFanout(slot) {
   } else if (slot.type === EVENT_TYPES.TRAP) {
     dribbleHudStats.lastTrapQ = slot.a;
     dribbleHudStats.lastTrapType = slot.j;
+  } else if (slot.type === EVENT_TYPES.PHASE_CHANGED || slot.type === EVENT_TYPES.HALF_ENDED) {
+    cameraRig.snapToState(matchState, 0);
   }
   const cv = characterView;
   if (cv) {
@@ -568,6 +590,8 @@ const loop = createLoop({
     shotView.update(matchState);
     defendView.update(matchState, rawDt);
     gkView.update(matchState);
+    matchView.update(matchState);
+    scoreboard.update(matchState);
     if (bodyPoseView) bodyPoseView.update(matchState);
     cameraRig.update(matchState, alpha, rawDt, loop.isPaused());
     debugPanel.update(
@@ -1148,6 +1172,40 @@ const debugPanel = createDebugPanel({
       matchState.discipline.lastFoulSeverity = 0;
     });
   },
+  onMatchEnabledChange: (v) => {
+    queuedSimActions.push(() => {
+      matchState.match.enabled = v ? 1 : 0;
+    });
+  },
+  onMatchVisToggle: (v) => matchView.setVisible(v),
+  onJumpClock: (sec) => {
+    queuedSimActions.push(() => {
+      matchState.clock.gameSeconds = sec;
+    });
+  },
+  onSkipCelebration: () => {
+    queuedSimActions.push(() => {
+      matchState.match.celebrateTimer = 0;
+    });
+  },
+  onAutoExecuteRestart: () => {
+    queuedSimActions.push(() => {
+      if (matchState.match.takerIndex >= 0) {
+        executeRestartFor(matchState, matchState.match.takerIndex, liveSimTuning, pitchGeo);
+      }
+    });
+  },
+  onRestartMatch: () => {
+    queuedSimActions.push(() => {
+      matchState.score.A = 0;
+      matchState.score.B = 0;
+      matchState.clock.gameSeconds = 0;
+      matchState.match.flip = 0;
+      matchState.match.half = 1;
+      matchState.match.enabled = 1;
+      setupKickoff(matchState, 0, liveSimTuning, pitchGeo);
+    });
+  },
   onActionPreviewClip: (key) => {
     characterView?.getActionLayer().setPreviewClip(key);
   },
@@ -1316,7 +1374,8 @@ window.addEventListener('keydown', (event) => {
 });
 
 gameScene.engine.runRenderLoop(() => {
-  const rawDtSeconds = (gameScene.engine.getDeltaTime() / 1000) * labOptions.timeScale;
+  const timeMult = matchState.match.enabled === 1 ? matchState.match.timeScale : 1;
+  const rawDtSeconds = (gameScene.engine.getDeltaTime() / 1000) * labOptions.timeScale * timeMult;
   if (!loop.isPaused()) {
     latestSample = deviceInput.sample(rawDtSeconds, cameraRig.getViewYaw());
     isFirstSubstepOfFrame = true;

@@ -5,6 +5,7 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
 import { Color3 } from '@babylonjs/core/Maths/math.color.js';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
 import { getLastShotTelemetry } from '../sim/shooting.js';
+import { goalXOfTeam } from '../sim/sides.js';
 
 /**
  * Render goal-plane aim marker ring and optional goal-mouth grid overlay.
@@ -55,7 +56,7 @@ export function createShotView(scene, geometry) {
     const controlled = poss >= 0 && state.players.controlledBy[poss] >= 0;
     if (showAim && controlled) {
       const team = state.players.team[poss];
-      const goalX = team === 0 ? geometry.halfLength : -geometry.halfLength;
+      const goalX = goalXOfTeam(state, team, false, geometry);
       aimRing.position.set(goalX, tel.targetY, tel.targetZ);
       if (tel.onTarget === 1) {
         aimMat.diffuseColor.set(0.2, 1.0, 0.3);

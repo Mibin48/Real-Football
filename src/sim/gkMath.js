@@ -175,15 +175,23 @@ export function computeShotDeception(angVelMag, knuckleAmp, reactCfg) {
 }
 
 /**
- * Compute goalkeeper reaction delay (seconds) from reflex stat and shot deception.
+ * Compute goalkeeper reaction delay (seconds) from reflex stat, shot deception, and optional incoming shot speed.
  * @param {number} gkReflex
  * @param {number} deception
- * @param {{ elite: number, poor: number, deceptionMult: number }} reactCfg
+ * @param {{ elite: number, poor: number, deceptionMult: number, speedRefLow?: number, speedRefHigh?: number, speedMultLow?: number, speedMultHigh?: number }} reactCfg
+ * @param {number} [shotSpeed]
  * @returns {number}
  */
-export function computeReactionDelay(gkReflex, deception, reactCfg) {
+export function computeReactionDelay(gkReflex, deception, reactCfg, shotSpeed) {
   const base = lerp(reactCfg.elite, reactCfg.poor, 1 - clamp(gkReflex, 0, 1));
-  return base * (1 + reactCfg.deceptionMult * clamp(deception, 0, 1));
+  let speedMult = 1.0;
+  if (shotSpeed !== undefined) {
+    const low = reactCfg.speedRefLow ?? 14.0;
+    const high = reactCfg.speedRefHigh ?? 32.0;
+    const speedT = clamp((shotSpeed - low) / Math.max(1e-6, high - low), 0, 1);
+    speedMult = lerp(reactCfg.speedMultLow ?? 1.18, reactCfg.speedMultHigh ?? 0.92, speedT);
+  }
+  return base * (1 + reactCfg.deceptionMult * clamp(deception, 0, 1)) * speedMult;
 }
 
 /**

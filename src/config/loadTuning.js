@@ -79,6 +79,9 @@ import defaultAnim from './anim.json' with { type: 'json' };
  *     parryJitter: number,
  *     puntElev: number,
  *     clearElev: number,
+ *   },
+ *   matchRad: {
+ *     throwElev: number,
  *   }
  * }} TuningConfig
  */
@@ -185,6 +188,13 @@ const UNIT_INTERVAL_KEYS = new Set([
   'chance',
   'saveChance',
   'hardCornerSaveChance',
+  'humanTeam',
+  'goalSlowMoScale',
+  'finalThirdFrac',
+  'minPower',
+  'maxSeverity',
+  'penaltyCornerAccuracy',
+  'cornerCrossCharge',
 ]);
 
 const NON_NEGATIVE_KEYS = new Set([
@@ -503,6 +513,10 @@ export function loadTuning(raw = defaultTuning, rawAnim = defaultAnim) {
     parryJitter: gk.parry.jitterDeg * degToRad,
     puntElev: gk.distribution.puntElevDeg * degToRad,
     clearElev: gk.distribution.clearElevDeg * degToRad,
+  };
+
+  cloned.matchRad = {
+    throwElev: cloned.match.throwIn.elevDeg * degToRad,
   };
 
   return deepFreeze(cloned);

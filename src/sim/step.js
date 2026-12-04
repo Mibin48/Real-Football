@@ -6,6 +6,7 @@ import { stepDefending, stepAutoSwitch } from './defending.js';
 import { stepGoalkeepers, stepGoalkeepersLogic } from './goalkeeper.js';
 import { stepBallControl } from './ballControl.js';
 import { stepPlayers } from './locomotion.js';
+import { stepMatch } from './match.js';
 
 /**
  * Advance simulation physics by one fixed timestep `dt` (seconds).
@@ -27,6 +28,7 @@ export function physicsStep(state, dt, tuning, geometry) {
   stepGoalkeepers(state, dt, tuning, geometry);
   stepBallControl(state, dt, tuning, geometry);
   stepBall(state, dt, tuning, geometry);
+  stepMatch(state, dt, tuning, geometry);
 
   // Clear one-tick input edge bits at the end of the physics tick
   state.inputs.pressed.fill(0);

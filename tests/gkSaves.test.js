@@ -50,4 +50,30 @@ describe('gkSaves', () => {
     });
     expect(corner.saveRate).toBeLessThanOrEqual(0.45);
   });
+
+  it('Step 0: body-block stops 8 m 25 m/s shot during REACT and CLOSE_DOWN saves >= 60% at 5 m', () => {
+    const closeBody = runGkShotBatch(tuning, pitch, {
+      shots: 30,
+      minDist: 7.5,
+      maxDist: 8.5,
+      zRange: 0.2,
+      minSpeed: 24,
+      maxSpeed: 26,
+      minElevDeg: 3,
+      maxElevDeg: 6,
+    });
+    expect(closeBody.saveRate).toBeGreaterThanOrEqual(0.80);
+
+    const closeFeet = runGkShotBatch(tuning, pitch, {
+      shots: 40,
+      minDist: 5.0,
+      maxDist: 6.0,
+      zRange: 0.8,
+      minSpeed: 18,
+      maxSpeed: 24,
+      minElevDeg: 1,
+      maxElevDeg: 4,
+    });
+    expect(closeFeet.saveRate).toBeGreaterThanOrEqual(0.60);
+  });
 });

@@ -90,6 +90,12 @@ const GK_STATE_NAMES = ['NONE', 'SET', 'RUSH', 'CLOSE_DOWN', 'REACT', 'DIVE', 'R
  * @property {() => string} [onFireGkShots]
  * @property {() => string} [onRunPenaltySeries]
  * @property {() => void} [onResetDiscipline]
+ * @property {(v: boolean) => void} [onMatchVisToggle]
+ * @property {(v: boolean) => void} [onMatchEnabledChange]
+ * @property {(sec: number) => void} [onJumpClock]
+ * @property {() => void} [onSkipCelebration]
+ * @property {() => void} [onAutoExecuteRestart]
+ * @property {() => void} [onRestartMatch]
  * @property {() => void} onApplyMeasuredAnchors
  * @property {() => void} onCopyMeasuredJson
  * @property {(show: boolean) => void} onShowFootstepEventsChange
@@ -788,6 +794,63 @@ export function createDebugPanel(options) {
     .name('Penalty series (50)');
   gkFolder.close();
 
+  const matchFolder = gui.addFolder('Match Rules');
+  const matchGui = {
+    enabled: false,
+    humanTeam: 'A',
+    realMinutes: options.liveSimTuning?.match?.realMinutes ?? 8,
+    offside: options.liveSimTuning?.match?.offside?.enabled ?? true,
+    fouls: options.liveSimTuning?.match?.fouls?.enforce ?? true,
+    advantage: options.liveSimTuning?.match?.advantage?.enabled ?? true,
+    showVisuals: true,
+  };
+  matchFolder
+    .add(matchGui, 'enabled')
+    .name('Rules enabled')
+    .onChange((/** @type {boolean} */ v) => {
+      if (options.onMatchEnabledChange) options.onMatchEnabledChange(v);
+    });
+  matchFolder
+    .add(matchGui, 'humanTeam', ['A', 'B'])
+    .name('Human team')
+    .onChange((/** @type {string} */ v) => {
+      if (options.liveSimTuning?.match) options.liveSimTuning.match.humanTeam = v === 'A' ? 0 : 1;
+    });
+  matchFolder
+    .add(matchGui, 'realMinutes', 2, 20, 1)
+    .name('Real minutes')
+    .onChange((/** @type {number} */ v) => {
+      if (options.liveSimTuning?.match) options.liveSimTuning.match.realMinutes = v;
+    });
+  matchFolder
+    .add(matchGui, 'offside')
+    .name('Offside')
+    .onChange((/** @type {boolean} */ v) => {
+      if (options.liveSimTuning?.match?.offside) options.liveSimTuning.match.offside.enabled = v;
+    });
+  matchFolder
+    .add(matchGui, 'fouls')
+    .name('Enforce fouls')
+    .onChange((/** @type {boolean} */ v) => {
+      if (options.liveSimTuning?.match?.fouls) options.liveSimTuning.match.fouls.enforce = v;
+    });
+  matchFolder
+    .add(matchGui, 'advantage')
+    .name('Advantage')
+    .onChange((/** @type {boolean} */ v) => {
+      if (options.liveSimTuning?.match?.advantage) options.liveSimTuning.match.advantage.enabled = v;
+    });
+  matchFolder
+    .add(matchGui, 'showVisuals')
+    .name('Show match visuals')
+    .onChange((/** @type {boolean} */ v) => options.onMatchVisToggle?.(v));
+  matchFolder.add({ fn: () => options.onJumpClock?.(2690) }, 'fn').name('Jump to 44:50');
+  matchFolder.add({ fn: () => options.onJumpClock?.(5390) }, 'fn').name('Jump to 89:50');
+  matchFolder.add({ fn: () => options.onSkipCelebration?.() }, 'fn').name('Skip celebration');
+  matchFolder.add({ fn: () => options.onAutoExecuteRestart?.() }, 'fn').name('Auto-execute restart');
+  matchFolder.add({ fn: () => options.onRestartMatch?.() }, 'fn').name('Restart match');
+  matchFolder.close();
+
   /** @param {number} idx */
   function setControlledPlayerIndex(idx) {
     locoState.controlledIdx = idx;
@@ -892,6 +955,14 @@ export function createDebugPanel(options) {
         : '';
     const gkIdx = ctrlIdx >= 0 && pl.team[ctrlIdx] === 0 ? 11 : 0;
     const gkLine = `GK #${gkIdx}: ${GK_STATE_NAMES[pl.gkState[gkIdx]] ?? 'SET'} react=${pl.gkReact[gkIdx].toFixed(2)}s lock=${pl.gkLock[gkIdx].toFixed(2)}s hold=${pl.gkHoldTimer[gkIdx].toFixed(2)}s tgt=(${pl.gkTargetX[gkIdx].toFixed(1)},${pl.gkTargetZ[gkIdx].toFixed(1)})`;
+    const m = state.match;
+    let activeA = 0;
+    let activeB = 0;
+    for (let k = 0; k < 11; k++) if (pl.active[k] === 1) activeA++;
+    for (let k = 11; k < 22; k++) if (pl.active[k] === 1) activeB++;
+    const matchLine = m?.enabled
+      ? `Match: H${m.half} flip=${m.flip} dead=${m.deadBall} live=${m.live} rst=${m.restartKind}(T${m.restartTeam} #${m.takerIndex} ${m.autoTimer.toFixed(1)}s) off=${m.offside.active} adv=${m.advantage.active}(${m.advantage.timer.toFixed(1)}s) ${activeA}v${activeB}`
+      : 'Match: off (lab mode)';
 
     hudEl.textContent =
       `FPS: ${fps.toFixed(1)} (${frameMs.toFixed(2)}ms) | Phys: ${stats.physicsTicksPerSec.toFixed(1)}/s | Logic: ${stats.logicTicksPerSec.toFixed(1)}/s | Paused: ${paused}\n` +
@@ -899,6 +970,7 @@ export function createDebugPanel(options) {
       `${playerLine}\n` +
       `${defLine}\n` +
       `${gkLine}\n` +
+      `${matchLine}\n` +
       `Ball: ${ballStateStr} spd=${bSpeed.toFixed(1)} Fwd=${metrics.forwardDist.toFixed(1)}m | Cam: ${camHud.mode}/${camHud.followMode} D=${camHud.D.toFixed(1)}\n` +
       `Script: ${locoState.scriptResult}\n` +
       `Keys: WASD Move | J Pass | K Through | O Lob | L Shoot (+E/F/T/Y) | U Tackle/Jockey | N Poke | I Slide | Space/Tab Switch | Q Jockey | H Ball | R Reset | P Pause`;

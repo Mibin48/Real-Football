@@ -7,3 +7,4 @@
 - 2026-12-04: Phase 6b complete
 - 2026-12-04: Phase 6c complete
 - 2026-12-04: Phase 7 complete
+- 2026-12-04: Phase 8 complete

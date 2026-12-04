@@ -78,6 +78,49 @@ export const ACTION_CLIPS = Object.freeze({
   TRAP_THIGH: 7,
   TRAP_CHEST: 8,
   TACKLE_STAND: 9,
+  THROW: 10,
+});
+
+/** @readonly */
+export const RESTART_KINDS = Object.freeze({
+  NONE: 0,
+  KICKOFF: 1,
+  THROW_IN: 2,
+  GOAL_KICK: 3,
+  CORNER: 4,
+  FREE_KICK: 5,
+  PENALTY: 6,
+});
+
+/** @readonly */
+export const STOP_REASONS = Object.freeze({
+  NONE: 0,
+  OUT_TOUCH: 1,
+  OUT_GOAL_LINE: 2,
+  FOUL: 3,
+  OFFSIDE: 4,
+  GOAL: 5,
+  HALF_TIME: 6,
+  FULL_TIME: 7,
+  ADVANTAGE_RECALL: 8,
+});
+
+/** @readonly */
+export const BANNERS = Object.freeze({
+  NONE: 0,
+  GOAL: 1,
+  OFFSIDE: 2,
+  FOUL: 3,
+  YELLOW: 4,
+  RED: 5,
+  THROW_IN: 6,
+  GOAL_KICK: 7,
+  CORNER: 8,
+  FREE_KICK: 9,
+  PENALTY: 10,
+  HALF_TIME: 11,
+  FULL_TIME: 12,
+  ADVANTAGE: 13,
 });
 
 /** @readonly */
@@ -338,6 +381,9 @@ export function createMatchState(seed, tuning, geometry) {
   const gkReflex = new Float32Array(playerCount);
   const gkHandling = new Float32Array(playerCount);
   const gkReachMult = new Float32Array(playerCount);
+  const active = new Uint8Array(playerCount);
+  const fouledTick = new Int32Array(playerCount);
+  const restartRole = new Uint8Array(playerCount);
 
   for (let i = 0; i < 11; i++) {
     team[i] = 0;
@@ -387,6 +433,8 @@ export function createMatchState(seed, tuning, geometry) {
   gkReachMult.fill(tuning.goalkeeper.stats.reach);
   gkState[0] = GK_STATES.SET;
   gkState[11] = GK_STATES.SET;
+  active.fill(1);
+  fouledTick.fill(-1);
   const lastSwitchTick = new Int32Array(inputSlots);
   lastSwitchTick.fill(-10000);
   return {
@@ -544,6 +592,76 @@ export function createMatchState(seed, tuning, geometry) {
       gkReflex,
       gkHandling,
       gkReachMult,
+      active,
+      fouledTick,
+      restartRole,
+    },
+    match: {
+      enabled: 0,
+      flip: 0,
+      phaseSeconds: 0,
+      stopReason: /** @type {number} */ (STOP_REASONS.NONE),
+      restartKind: /** @type {number} */ (RESTART_KINDS.NONE),
+      restartTeam: 0,
+      restartX: 0,
+      restartZ: 0,
+      takerIndex: -1,
+      freezeTimer: 0,
+      celebrateTimer: 0,
+      autoTimer: 0,
+      restartAITimer: 0,
+      deadBall: 0,
+      live: 0,
+      indirect: 0,
+      indirectTouches: 0,
+      kickoffTeam: 0,
+      half: 1,
+      halfEnded: 0,
+      clockRunning: 0,
+      clockAccum: 0,
+      stoppageAccum: 0,
+      stoppageAdded: 0,
+      noThreatTimer: 0,
+      timeScale: 1,
+      humanTeam: tuning.match?.humanTeam ?? 0,
+      advantage: {
+        active: 0,
+        team: 0,
+        timer: 0,
+        fouler: -1,
+        victim: -1,
+        severity: 0,
+        x: 0,
+        z: 0,
+        card: 0,
+        shotOffTarget: 0,
+      },
+      pendingFoul: {
+        has: 0,
+        fouler: -1,
+        victim: -1,
+        severity: 0,
+        x: 0,
+        z: 0,
+        tick: -1,
+        card: 0,
+      },
+      offside: {
+        active: 0,
+        team: 0,
+        tick: -1,
+        kicker: -1,
+        ballU: 0,
+        secondLastU: 0,
+        mask: new Uint8Array(playerCount),
+        uAtKick: new Float32Array(playerCount),
+        exempt: 0,
+      },
+      lastOut: { x: 0, z: 0, kind: /** @type {number} */ (RESTART_KINDS.NONE) },
+      goalLog: new Int16Array(32),
+      goalCount: 0,
+      banner: /** @type {number} */ (BANNERS.NONE),
+      bannerTimer: 0,
     },
     discipline: {
       yellow: new Uint8Array(playerCount),
@@ -690,6 +808,72 @@ export function resetPlayersLocomotion(state) {
   p.gkPlannedSave.fill(0);
   p.gkHoldTimer.fill(0);
   p.gkPenaltySide.fill(2);
+  p.active.fill(1);
+  p.fouledTick.fill(-1);
+  p.restartRole.fill(0);
+  if (state.match) {
+    const m = state.match;
+    m.enabled = 0;
+    m.flip = 0;
+    m.phaseSeconds = 0;
+    m.stopReason = STOP_REASONS.NONE;
+    m.restartKind = RESTART_KINDS.NONE;
+    m.restartTeam = 0;
+    m.restartX = 0;
+    m.restartZ = 0;
+    m.takerIndex = -1;
+    m.freezeTimer = 0;
+    m.celebrateTimer = 0;
+    m.autoTimer = 0;
+    m.restartAITimer = 0;
+    m.deadBall = 0;
+    m.live = 0;
+    m.indirect = 0;
+    m.indirectTouches = 0;
+    m.kickoffTeam = 0;
+    m.half = 1;
+    m.halfEnded = 0;
+    m.clockRunning = 0;
+    m.clockAccum = 0;
+    m.stoppageAccum = 0;
+    m.stoppageAdded = 0;
+    m.noThreatTimer = 0;
+    m.timeScale = 1;
+    m.advantage.active = 0;
+    m.advantage.team = 0;
+    m.advantage.timer = 0;
+    m.advantage.fouler = -1;
+    m.advantage.victim = -1;
+    m.advantage.severity = 0;
+    m.advantage.x = 0;
+    m.advantage.z = 0;
+    m.advantage.card = 0;
+    m.advantage.shotOffTarget = 0;
+    m.pendingFoul.has = 0;
+    m.pendingFoul.fouler = -1;
+    m.pendingFoul.victim = -1;
+    m.pendingFoul.severity = 0;
+    m.pendingFoul.x = 0;
+    m.pendingFoul.z = 0;
+    m.pendingFoul.tick = -1;
+    m.pendingFoul.card = 0;
+    m.offside.active = 0;
+    m.offside.team = 0;
+    m.offside.tick = -1;
+    m.offside.kicker = -1;
+    m.offside.ballU = 0;
+    m.offside.secondLastU = 0;
+    m.offside.mask.fill(0);
+    m.offside.uAtKick.fill(0);
+    m.offside.exempt = 0;
+    m.lastOut.x = 0;
+    m.lastOut.z = 0;
+    m.lastOut.kind = RESTART_KINDS.NONE;
+    m.goalLog.fill(0);
+    m.goalCount = 0;
+    m.banner = BANNERS.NONE;
+    m.bannerTimer = 0;
+  }
   if (state.discipline) {
     state.discipline.yellow.fill(0);
     state.discipline.red.fill(0);

@@ -4,6 +4,7 @@ import { emit, EVENT_TYPES, PASS_CANCEL_REASONS, RELEASE_REASONS } from './event
 import { nextFloat } from './rng.js';
 import { applyKick } from './ballActions.js';
 import { predictBallPath } from './ballPredict.js';
+import { attackSign } from './sides.js';
 import { clamp, wrapAngle, computeCharge, computeAssist } from './passMath.js';
 import {
   isSweetSpot,
@@ -175,7 +176,7 @@ export function startShotWindup(
   const i3 = i * 3;
   const px = p.pos[i3];
   const pz = p.pos[i3 + 2];
-  const attackDir = p.team[i] === 0 ? 1 : -1;
+  const attackDir = attackSign(state, p.team[i]);
 
   let effCharge = clamp(charge, 0, 1);
   if (isOneTouch && effCharge < sh.oneTouchMinCharge) {
@@ -286,7 +287,7 @@ export function executeShotContact(state, i, isVolleyImmediate, tuning, geometry
 
   const stretched = dist > sh.kickReach;
   const team = p.team[i];
-  const attackDir = team === 0 ? 1 : -1;
+  const attackDir = attackSign(state, team);
   const c = p.queuedCharge[i];
   let shotType = p.shotType[i];
 
@@ -520,7 +521,7 @@ export function stepHeaders(state, dt, tuning, geometry) {
     ) {
       const hType = _pendingHeaderType[i] || SHOT_TYPES.HEADER_SHOT;
       const team = p.team[i];
-      const attackDir = team === 0 ? 1 : -1;
+      const attackDir = attackSign(state, team);
       const sx = inp.dirX[slot];
       const sz = inp.dirZ[slot];
       const sMag = Math.hypot(sx, sz);

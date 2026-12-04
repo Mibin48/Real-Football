@@ -6,6 +6,7 @@ import { CreateLines } from '@babylonjs/core/Meshes/Builders/linesBuilder.js';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js';
 import { Color3 } from '@babylonjs/core/Maths/math.color.js';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
+import { sideOfTeam } from '../sim/sides.js';
 import {
   stepSpring,
   stepSpringVec3,
@@ -317,14 +318,14 @@ export function createCameraRig(scene, canvas, tuning, pitchGeo, initialState) {
 
     if (followMode === 'controlled' && ctrlIdx >= 0) {
       const team = state.players.team[ctrlIdx];
-      const side = team === 0 ? 'A' : 'B';
+      const side = sideOfTeam(state, team);
       const dir = pitchGeo.getAttackDirection(side);
       lookAheadCtx.lastTouchTeam = team;
       lookAheadCtx.possessorSpeedAlongAttack = state.players.vel[ctrlIdx * 3] * dir;
     } else {
       lookAheadCtx.lastTouchTeam = state.ball.lastTouchTeam;
       if (state.ball.lastTouchPlayer >= 0 && state.ball.lastTouchPlayer < state.players.count) {
-        const side = state.ball.lastTouchTeam === 0 ? 'A' : 'B';
+        const side = sideOfTeam(state, state.ball.lastTouchTeam);
         const dir = pitchGeo.getAttackDirection(side);
         lookAheadCtx.possessorSpeedAlongAttack = state.players.vel[state.ball.lastTouchPlayer * 3] * dir;
       } else {
