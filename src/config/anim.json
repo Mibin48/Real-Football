@@ -12,5 +12,29 @@
   "lookAtMaxPitchDeg": 15,
   "lookAtNeckShare": 0.6,
   "lookAtHeadShare": 0.4,
-  "lookAtTau": 0.12
+  "lookAtTau": 0.12,
+  "actions": {
+    "blendInSeconds": 0.05,
+    "blendOutSeconds": 0.15,
+    "followNaturalSpeed": 1.0,
+    "reactSeconds": 0.45,
+    "speedRatioWarn": 2.5
+  },
+  "proceduralKick": {
+    "kickHipPitch": [-0.55, 1.10, 0.60],
+    "kickKneeFlex": [1.25, 0.20, 0.60],
+    "plantHipPitch": [0.15, -0.10, 0.0],
+    "plantKneeFlex": [0.25, 0.25, 0.25],
+    "torsoPitch": [0.10, -0.12, 0.0],
+    "torsoTwist": [-0.25, 0.30, 0.10],
+    "armSwing": [0.35, -0.45, -0.15],
+    "headerTorsoPitch": [-0.30, 0.50, 0.10],
+    "headerNeckFlex": [-0.20, 0.45, 0.05],
+    "trapGroundHip": 0.50,
+    "trapGroundKnee": 0.90,
+    "trapThighHip": 1.10,
+    "trapThighKnee": 1.20,
+    "trapChestTorsoPitch": -0.25,
+    "trapChestArmOut": 0.40
+  }
 }

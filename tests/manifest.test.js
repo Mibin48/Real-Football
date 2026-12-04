@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { validateManifest } from '../src/anim/manifest.js';
+import { validateManifest, resolveActionClip } from '../src/anim/manifest.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
@@ -35,5 +35,27 @@ describe('manifest validation', () => {
     const m4 = JSON.parse(JSON.stringify(manifest));
     m4.characters[0].bones.leftFoot = 'FakeBone';
     expect(validateManifest(m4, rigJson).some((e) => e.includes('FakeBone'))).toBe(true);
+  });
+
+  it('validates actions section, marker ordering, optional fallback chain, and no-actions validity', () => {
+    // No actions section is valid (procedural fallback)
+    const mNoAct = JSON.parse(JSON.stringify(manifest));
+    delete mNoAct.characters[0].actions;
+    expect(validateManifest(mNoAct, rigJson)).toEqual([]);
+    expect(resolveActionClip(mNoAct.characters[0], 1, 1).reason).toBe('NO_ACTIONS_SECTION');
+
+    // Invalid marker ordering
+    const mBadOrder = JSON.parse(JSON.stringify(manifest));
+    mBadOrder.characters[0].actions.shot.contactTime = 0.1;
+    expect(validateManifest(mBadOrder, rigJson).some((e) => e.includes('contactTime'))).toBe(true);
+
+    // Fallback chain: passLoft -> passShort, volley -> shot, trapThigh -> trapGround, left -> right
+    const mFallback = JSON.parse(JSON.stringify(manifest));
+    delete mFallback.characters[0].actions.passLoft;
+    delete mFallback.characters[0].actions.volley;
+    expect(resolveActionClip(mFallback.characters[0], 2, 1).key).toBe('passShort');
+    expect(resolveActionClip(mFallback.characters[0], 4, 1).key).toBe('shot');
+    expect(resolveActionClip(mFallback.characters[0], 7, 1).key).toBe('trapGround');
+    expect(resolveActionClip(mFallback.characters[0], 1, 0).reason).toBe('FALLBACK_LEFT_TO_RIGHT');
   });
 });

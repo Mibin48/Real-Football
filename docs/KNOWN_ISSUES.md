@@ -18,3 +18,8 @@
 - Weak foot / trivela (spec 9.2.5) deferred until the kick animation phase (6c).
 - Knuckle (spec 3.7) added as a small deterministic term in stepBall (default off for all non-knuckle kicks).
 - Shot header contact-height assist for crosses (deferred from 6a) is implemented here via the header window logic.
+- Phase 6b results: knuckle lateral SD is ~0.045 m at 22 m (physically honest, visually subtle; raise shooting.knuckle.amp in Phase 14 if flat); CHIP is only valid ~11-15 m (max 15 m/s); FINESSE tested to 25 m; header jump test heights 1.95-2.30 m (the 1.4-1.95 m part of the window is less proven).
+- Kick foot: the sim chooses the kicking foot from the ball side; if only right-foot kick clips exist, left-foot kicks reuse the right-foot clip (visual mismatch) until mirrored/left clips are added or the weak-foot model arrives.
+- Action clips start at their backswing marker when WINDUP begins (no anticipation play during CHARGING) and are time-warped to the sim windup/follow durations; the HUD shows the speed-up ratio. Ratios above 2.5x look rushed.
+- Asset budget raised to 5000 KB for merged character + action clips; revisit with meshopt/Draco + KTX2 in Phase 13.
+- Deferred clips: throw-in (Phase 8), GK dives (Phase 7), slide tackle/stumble/fall (Phase 7/11).

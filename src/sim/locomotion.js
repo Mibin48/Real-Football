@@ -1,5 +1,5 @@
 // @ts-check
-import { LOCO_STATES, ACTION_STATES, PASS_TYPES, SHOT_TYPES, TASKS } from './state.js';
+import { LOCO_STATES, ACTION_STATES, PASS_TYPES, SHOT_TYPES, ACTION_CLIPS, TASKS } from './state.js';
 import { resolvePlayerSeparation } from './playerSeparation.js';
 import { emit, EVENT_TYPES } from './events.js';
 
@@ -458,7 +458,11 @@ export function stepPlayers(state, dt, tuning, geometry) {
       if (p.jumpY[i] <= 0) {
         p.jumpY[i] = 0;
         p.jumpVy[i] = 0;
+        p.jumpVy0[i] = 0;
         p.jumpState[i] = 0;
+        if (p.actionState[i] === ACTION_STATES.NONE) {
+          p.actionClipKind[i] = ACTION_CLIPS.NONE;
+        }
       }
       p.pos[i3 + 1] = p.jumpY[i];
     } else {

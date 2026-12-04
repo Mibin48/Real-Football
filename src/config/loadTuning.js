@@ -247,15 +247,20 @@ function validateFields(node, path) {
       (path === 'shooting.speeds' ||
         path === 'shooting.baseElevDeg' ||
         path === 'shootingRad.baseElev' ||
+        path === 'anim.proceduralKick' ||
         key === 'finesseSpin' ||
         key === 'dipSpin')
     ) {
-      if (val.length !== 2 || !Number.isFinite(val[0]) || !Number.isFinite(val[1]) || val[0] < 0 || val[1] < 0) {
+      if (val.length < 2 || val.some((x) => typeof x !== 'number' || !Number.isFinite(x))) {
         throw new Error(`Invalid range array for "${fullPath}"`);
       }
       continue;
     }
-    if (fullPath === 'shooting.header.elevMinDeg' || fullPath === 'shootingRad.headerElevMin') {
+    if (
+      fullPath === 'shooting.header.elevMinDeg' ||
+      fullPath === 'shootingRad.headerElevMin' ||
+      path === 'anim.proceduralKick'
+    ) {
       if (typeof val !== 'number' || !Number.isFinite(val) || val < -45 || val > 45) {
         throw new Error(`Invalid tuning value for "${fullPath}": expected number in [-45, 45], got ${val}`);
       }

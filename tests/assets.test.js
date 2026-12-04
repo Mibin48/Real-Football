@@ -35,8 +35,8 @@ function buildTestDoc(opts = {}) {
 
   const posArray = new Float32Array([
     -0.2, 0, 0,
-     0.2, 0, 0,
-     0.0, height, 0,
+    0.2, 0, 0,
+    0.0, height, 0,
   ]);
   const posAcc = doc.createAccessor('POSITION').setType('VEC3').setArray(posArray).setBuffer(buffer);
   const prim = doc.createPrimitive().setAttribute('POSITION', posAcc);
@@ -136,5 +136,24 @@ describe('asset validator', () => {
     for (const c of Object.values(PLACEHOLDER_CLIPS)) {
       expect(spec.clips).toContain(c.name);
     }
+  });
+
+  it('rejects action clip with > 0.25 m Hips XZ drift and warns on < 0.2 s action clip', () => {
+    const doc = buildTestDoc();
+    const spec = extractRigSpec(doc);
+    const anim = doc.getRoot().listAnimations()[0];
+    anim.setName('badDrift');
+    const outAcc = anim.listChannels()[0].getSampler()?.getOutput();
+    outAcc?.setArray(new Float32Array([0, 0.9, 0, 0.5, 0.9, 0]));
+    const resDrift = validateGlbDocument(doc, spec, { actionClips: new Set(['badDrift']) });
+    expect(resDrift.errors.some((e) => e.includes('drift'))).toBe(true);
+
+    const docShort = buildTestDoc();
+    const specShort = extractRigSpec(docShort);
+    const animShort = docShort.getRoot().listAnimations()[0];
+    animShort.setName('tooShort');
+    animShort.listChannels()[0].getSampler()?.getInput()?.setArray(new Float32Array([0, 0.1]));
+    const resShort = validateGlbDocument(docShort, specShort, { actionClips: new Set(['tooShort']) });
+    expect(resShort.warnings.some((w) => w.includes('duration'))).toBe(true);
   });
 });

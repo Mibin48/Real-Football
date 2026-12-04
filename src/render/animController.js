@@ -10,7 +10,8 @@ import {
 } from '../anim/blendMath.js';
 import { computeLean } from '../anim/leanMath.js';
 import { computeLookAt } from '../anim/lookAtMath.js';
-import { LOCO_STATES } from '../sim/state.js';
+import { createActionLayer } from './actionLayer.js';
+import { LOCO_STATES, ACTION_CLIPS } from '../sim/state.js';
 import { getSprintMax } from '../sim/locomotion.js';
 
 const _targetW = { idle: 0, walk: 0, jog: 0, sprint: 0 };
@@ -68,6 +69,7 @@ export function createAnimController(scene, instances, charManifest, tuning) {
   const lookStates = new Array(count);
   const idleOffsets = new Float32Array(count);
   const idleTimes = new Float32Array(count);
+  const actionLayer = createActionLayer(instances, charManifest, tuning);
 
   const groupKeys = ['idle', 'walk', 'jog', 'sprint', 'walkBack', 'strafeL', 'strafeR'];
 
@@ -149,6 +151,7 @@ export function createAnimController(scene, instances, charManifest, tuning) {
     latestState = state;
     latestDt = isPaused ? 0 : renderDt;
     latestPaused = isPaused;
+    actionLayer.update(state, renderDt, isPaused);
 
     const p = state.players;
     const bx = state.ball.prevPos[0] + (state.ball.pos[0] - state.ball.prevPos[0]) * alpha;
@@ -218,17 +221,18 @@ export function createAnimController(scene, instances, charManifest, tuning) {
 
         const walkW = wFwd * (1 - wWalkJog * 0.3) + (hasBack ? 0 : wBack) + (hasStrafe ? 0 : wLeft + wRight);
         const jogW = wFwd * (wWalkJog * 0.3);
+        const locoScale = Math.max(0, 1 - actionLayer.getPlayerActionWeight(i));
 
-        applyGroup(grpMap.idle, 0.05, idleTimes[i]);
-        applyGroup(grpMap.walk, walkW, clipPhase(strideP, clips.walk.leftContactPhase));
-        applyGroup(grpMap.jog, jogW, clipPhase(strideP, clips.jog.leftContactPhase));
+        applyGroup(grpMap.idle, 0.05 * locoScale, idleTimes[i]);
+        applyGroup(grpMap.walk, walkW * locoScale, clipPhase(strideP, clips.walk.leftContactPhase));
+        applyGroup(grpMap.jog, jogW * locoScale, clipPhase(strideP, clips.jog.leftContactPhase));
         applyGroup(grpMap.sprint, 0, 0);
         if (hasBack) {
-          applyGroup(grpMap.walkBack, wBack, clipPhase(strideP, clips.walkBack.leftContactPhase));
+          applyGroup(grpMap.walkBack, wBack * locoScale, clipPhase(strideP, clips.walkBack.leftContactPhase));
         }
         if (hasStrafe) {
-          applyGroup(grpMap.strafeL, wLeft, clipPhase(strideP, clips.strafeL.leftContactPhase));
-          applyGroup(grpMap.strafeR, wRight, clipPhase(strideP, clips.strafeR.leftContactPhase));
+          applyGroup(grpMap.strafeL, wLeft * locoScale, clipPhase(strideP, clips.strafeL.leftContactPhase));
+          applyGroup(grpMap.strafeR, wRight * locoScale, clipPhase(strideP, clips.strafeR.leftContactPhase));
         }
 
         if (p.controlledBy[i] === 0) {
@@ -241,11 +245,12 @@ export function createAnimController(scene, instances, charManifest, tuning) {
         computeLocoWeights(spd, sprintMax, tuning.player, _targetW);
         const curW = smoothedLoco[i];
         smoothWeights(curW, _targetW, isPaused ? 0 : renderDt, blendTau, curW);
+        const locoScale = Math.max(0, 1 - actionLayer.getPlayerActionWeight(i));
 
-        applyGroup(grpMap.idle, curW.idle, idleTimes[i]);
-        applyGroup(grpMap.walk, curW.walk, clipPhase(strideP, clips.walk.leftContactPhase));
-        applyGroup(grpMap.jog, curW.jog, clipPhase(strideP, clips.jog.leftContactPhase));
-        applyGroup(grpMap.sprint, curW.sprint, clipPhase(strideP, clips.sprint.leftContactPhase));
+        applyGroup(grpMap.idle, curW.idle * locoScale, idleTimes[i]);
+        applyGroup(grpMap.walk, curW.walk * locoScale, clipPhase(strideP, clips.walk.leftContactPhase));
+        applyGroup(grpMap.jog, curW.jog * locoScale, clipPhase(strideP, clips.jog.leftContactPhase));
+        applyGroup(grpMap.sprint, curW.sprint * locoScale, clipPhase(strideP, clips.sprint.leftContactPhase));
         applyGroup(grpMap.walkBack, 0, 0);
         applyGroup(grpMap.strafeL, 0, 0);
         applyGroup(grpMap.strafeR, 0, 0);
@@ -285,13 +290,18 @@ export function createAnimController(scene, instances, charManifest, tuning) {
         isTurn,
         _leanOut
       );
-      const pitch = _leanOut.pitch * pitchMult;
-      const roll = _leanOut.roll * rollMult;
+      const actW = actionLayer.getPlayerActionWeight(i);
+      const actPose = actionLayer.getPlayerPose(i);
+      const leanScale = 1 - 0.5 * actW;
+      const pitch = _leanOut.pitch * pitchMult * leanScale;
+      const roll = _leanOut.roll * rollMult * leanScale;
 
       if (p.controlledBy[i] === 0) {
         hudAnimStats.leanPitch = pitch;
         hudAnimStats.leanRoll = roll;
       }
+
+      actionLayer.applyPostAnim(i, inst);
 
       // Split additive lean across spine (40%) and chest (60%)
       const spine = inst.bones.spine;
@@ -305,7 +315,13 @@ export function createAnimController(scene, instances, charManifest, tuning) {
         chest.rotationQuaternion.multiplyInPlace(_qAdd);
       }
 
-      if (lookAtEnabled) {
+      const disableLookAtForHeader =
+        actPose &&
+        actPose.clipKind === ACTION_CLIPS.HEADER &&
+        (actPose.phase === 'rise' || actPose.phase === 'fall') &&
+        Math.abs(p.jumpVy[i]) < 1.5;
+
+      if (lookAtEnabled && !disableLookAtForHeader) {
         _bodyPos.x = p.pos[i * 3];
         _bodyPos.y = p.pos[i * 3 + 1];
         _bodyPos.z = p.pos[i * 3 + 2];
@@ -343,6 +359,7 @@ export function createAnimController(scene, instances, charManifest, tuning) {
 
   return {
     update,
+    actionLayer,
     getHudStats: () => hudAnimStats,
     setBlendTau: (/** @type {number} */ v) => { blendTau = v; },
     setPitchMult: (/** @type {number} */ v) => { pitchMult = v; },

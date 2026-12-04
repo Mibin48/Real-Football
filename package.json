@@ -11,7 +11,7 @@
     "test:watch": "vitest",
     "assets:validate": "node tools/validate-assets.mjs",
     "assets:init": "node tools/validate-assets.mjs --init-reference",
-    "assets:merge": "node tools/merge-clips.mjs --character public/assets/characters/source/character.glb --clips public/assets/characters/source/clips --out public/assets/characters/character.glb --budget-kb 4000"
+    "assets:merge": "node tools/merge-clips.mjs --character public/assets/characters/source/character.glb --clips public/assets/characters/source/clips --out public/assets/characters/character.glb --budget-kb 5000 --strip-hips-xz passShort,passLoft,shot,volley,header,trapGround,trapChest"
   },
   "dependencies": {
     "@babylonjs/core": "9.38.1",

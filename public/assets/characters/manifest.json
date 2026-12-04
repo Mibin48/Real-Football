@@ -12,7 +12,13 @@
         "neck": "mixamorig5:Neck",
         "head": "mixamorig5:Head",
         "leftFoot": "mixamorig5:LeftFoot",
-        "rightFoot": "mixamorig5:RightFoot"
+        "rightFoot": "mixamorig5:RightFoot",
+        "leftUpLeg": "mixamorig5:LeftUpLeg",
+        "leftLeg": "mixamorig5:LeftLeg",
+        "rightUpLeg": "mixamorig5:RightUpLeg",
+        "rightLeg": "mixamorig5:RightLeg",
+        "leftArm": "mixamorig5:LeftArm",
+        "rightArm": "mixamorig5:RightArm"
       },
       "clips": {
         "idle": { "name": "Idle", "cycleSeconds": 9.9667 },
@@ -22,6 +28,15 @@
         "walkBack": { "name": "WalkBack", "cycleSeconds": 1.0667, "nominalSpeed": 1.8, "leftContactPhase": 0.0 },
         "strafeL": { "name": "StrafeL", "cycleSeconds": 0.7333, "nominalSpeed": 2.6, "leftContactPhase": 0.0 },
         "strafeR": { "name": "StrafeR", "cycleSeconds": 0.7667, "nominalSpeed": 2.6, "leftContactPhase": 0.0 }
+      },
+      "actions": {
+        "passShort": { "name": "passShort", "backswingTime": 0.30, "contactTime": 0.55, "endTime": 1.10, "foot": "R" },
+        "passLoft": { "name": "passLoft", "backswingTime": 0.35, "contactTime": 0.62, "endTime": 1.25, "foot": "R" },
+        "shot": { "name": "shot", "backswingTime": 0.30, "contactTime": 0.55, "endTime": 1.15, "foot": "R" },
+        "volley": { "name": "volley", "backswingTime": 0.65, "contactTime": 0.90, "endTime": 1.60, "foot": "R" },
+        "header": { "name": "header", "takeoffTime": 0.45, "contactTime": 0.80, "endTime": 1.40, "landTime": 1.15, "stripRootY": true },
+        "trapGround": { "name": "trapGround", "contactTime": 0.35, "endTime": 1.20 },
+        "trapChest": { "name": "trapChest", "contactTime": 0.35, "endTime": 1.00 }
       }
     }
   ],

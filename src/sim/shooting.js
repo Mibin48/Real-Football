@@ -1,5 +1,5 @@
 // @ts-check
-import { ACTION_STATES, SHOT_TYPES, TASKS } from './state.js';
+import { ACTION_STATES, SHOT_TYPES, ACTION_CLIPS, actionClipKindForShot, chooseKickFoot } from './state.js';
 import { emit, EVENT_TYPES, PASS_CANCEL_REASONS, RELEASE_REASONS } from './events.js';
 import { nextFloat } from './rng.js';
 import { applyKick } from './ballActions.js';
@@ -235,6 +235,12 @@ export function startShotWindup(
   p.sweetSpot[i] = isSweetSpot(effCharge, tuning) ? 1 : 0;
   p.oneTouch[i] = isOneTouch ? 1 : 0;
   p.actionTimer[i] = isOneTouch ? sh.windupOneTouch : sh.windup;
+  p.actionDuration[i] = p.actionTimer[i];
+  p.kickFoot[i] = chooseKickFoot(p.rotY[i], px, pz, b.pos[0], b.pos[2]);
+  p.actionClipKind[i] = actionClipKindForShot(shotType);
+  p.reactTimer[i] = 0;
+  p.reactDuration[i] = 0;
+  p.reactType[i] = ACTION_CLIPS.NONE;
 
   // Update preview telemetry
   _lastShotTelemetry.shotType = shotType;
@@ -272,6 +278,8 @@ export function executeShotContact(state, i, isVolleyImmediate, tuning, geometry
     p.actionState[i] = ACTION_STATES.NONE;
     p.shotType[i] = SHOT_TYPES.NONE;
     p.chargeButton[i] = 0;
+    p.actionDuration[i] = 0;
+    p.actionClipKind[i] = ACTION_CLIPS.NONE;
     emit(state, EVENT_TYPES.PASS_CANCELLED, PASS_CANCEL_REASONS.SHOT_CANCELLED, 0, 0, 0, i, -1);
     return;
   }
@@ -382,6 +390,7 @@ export function executeShotContact(state, i, isVolleyImmediate, tuning, geometry
   p.possessionLockout[i] = Math.max(p.possessionLockout[i], 0.35);
   p.actionState[i] = ACTION_STATES.FOLLOW;
   p.actionTimer[i] = sh.follow;
+  p.actionDuration[i] = sh.follow;
   p.chargeButton[i] = 0;
   p.oneTouch[i] = 0;
 
@@ -423,7 +432,12 @@ function triggerHeaderJump(state, i, headerType, tuning) {
   const apexTime = vy / g;
   p.jumpState[i] = 1;
   p.jumpVy[i] = vy;
+  p.jumpVy0[i] = vy;
   p.aerialTarget[i] = 0;
+  p.actionClipKind[i] = ACTION_CLIPS.HEADER;
+  p.reactTimer[i] = 0;
+  p.reactDuration[i] = 0;
+  p.reactType[i] = ACTION_CLIPS.NONE;
   _pendingHeaderType[i] = headerType;
   _jumpDelay[i] = -1;
   _lastShotTelemetry.jumpScheduled = false;

@@ -114,6 +114,17 @@ const SHOT_TYPE_NAMES = ['NONE', 'NORMAL', 'POWER', 'FINESSE', 'DIP', 'CHIP', 'L
  * @property {(preset: string) => void} onExecuteShotPreset
  * @property {(kind: 'cross' | 'bounce' | 'waist' | 'knee') => void} onShotServe
  * @property {() => string} onFireShotBatch
+ * @property {(v: boolean) => void} onActionForceProcedural
+ * @property {(v: boolean) => void} onActionTailToggle
+ * @property {(v: boolean) => void} onActionStripRootY
+ * @property {(v: number) => void} onActionSpeedRatioWarn
+ * @property {(key: string) => void} onActionPreviewClip
+ * @property {(scale: number) => void} onActionPreviewScale
+ * @property {(v: boolean) => void} onActionPreviewPauseAtContact
+ * @property {() => string} onMeasureActionClips
+ * @property {() => string} onApplyActionMarkers
+ * @property {() => string} onCopyActionJson
+ * @property {() => void} onAllPlayersKick
  */
 
 /**
@@ -199,6 +210,17 @@ export function createDebugPanel({
   onExecuteShotPreset,
   onShotServe,
   onFireShotBatch,
+  onActionForceProcedural,
+  onActionTailToggle,
+  onActionStripRootY,
+  onActionSpeedRatioWarn,
+  onActionPreviewClip,
+  onActionPreviewScale,
+  onActionPreviewPauseAtContact,
+  onMeasureActionClips,
+  onApplyActionMarkers,
+  onCopyActionJson,
+  onAllPlayersKick,
 }) {
   const hudEl = document.createElement('div');
   hudEl.id = 'debug-hud';
@@ -610,6 +632,29 @@ export function createDebugPanel({
   shootFolder.add({ fn: () => { locoState.scriptResult = onFireShotBatch(); } }, 'fn').name('Fire 20 shots (seeded)');
   shootFolder.close();
 
+  const actAnimFolder = gui.addFolder('Action animation');
+  const actGuiState = {
+    proceduralFallback: false,
+    tailEnabled: true,
+    stripRootY: true,
+    speedRatioWarn: tuning.anim?.actions?.speedRatioWarn ?? 2.5,
+    previewClip: 'none',
+    previewScale: 1.0,
+    pauseAtContact: false,
+  };
+  actAnimFolder.add(actGuiState, 'proceduralFallback').name('Procedural fallback').onChange(onActionForceProcedural);
+  actAnimFolder.add(actGuiState, 'tailEnabled').name('Tail enabled').onChange(onActionTailToggle);
+  actAnimFolder.add(actGuiState, 'stripRootY').name('Strip root Y').onChange(onActionStripRootY);
+  actAnimFolder.add(actGuiState, 'speedRatioWarn', 1.5, 4.0, 0.1).name('Speed warn limit').onChange(onActionSpeedRatioWarn);
+  actAnimFolder.add(actGuiState, 'previewClip', ['none', 'passShort', 'passLoft', 'shot', 'volley', 'header', 'trapGround', 'trapChest']).name('Preview clip').onChange(onActionPreviewClip);
+  actAnimFolder.add(actGuiState, 'previewScale', 0.1, 2.0, 0.05).name('Preview speed').onChange(onActionPreviewScale);
+  actAnimFolder.add(actGuiState, 'pauseAtContact').name('Pause at contact').onChange(onActionPreviewPauseAtContact);
+  actAnimFolder.add({ fn: () => { locoState.scriptResult = onMeasureActionClips(); } }, 'fn').name('Measure action clips');
+  actAnimFolder.add({ fn: () => { locoState.scriptResult = onApplyActionMarkers(); } }, 'fn').name('Apply markers live');
+  actAnimFolder.add({ fn: () => { locoState.scriptResult = onCopyActionJson(); } }, 'fn').name('Copy JSON');
+  actAnimFolder.add({ fn: () => onAllPlayersKick() }, 'fn').name('All players kick');
+  actAnimFolder.close();
+
   function syncKickDisplays() {
     cSpeed.updateDisplay();
     cEl.updateDisplay();
@@ -661,6 +706,7 @@ export function createDebugPanel({
    * @param {{ skateL: number, skateR: number, skatePct: number }} skateStats
    * @param {number} frameMs
    * @param {{ sepNow: number, sepMean3s: number, sepMax3s: number, lastTouchType: number, lastTrapQ: number, lastTrapType: number }} dribbleStats
+   * @param {{ phase: string, clipKind: number, clipTime: number, weight: number, speedRatio: number, speedWarn: boolean, kickFoot: number, reactType: number, reactTimer: number, clipName: string, contactMeanDist: number, contactMaxDist: number, contactMeanErr: number }} [actionStats]
    */
   function update(
     fps,
@@ -673,7 +719,8 @@ export function createDebugPanel({
     animStats,
     skateStats,
     frameMs,
-    dribbleStats
+    dribbleStats,
+    actionStats
   ) {
     if (hudEl.style.display === 'none') return;
 
@@ -717,7 +764,10 @@ export function createDebugPanel({
           const bar = '[' + '#'.repeat(barFill) + '-'.repeat(10 - barFill) + ']';
           return (
             `Pass: ${aName}(${p.actionTimer[ctrlIdx].toFixed(2)}s) btn=${p.chargeButton[ctrlIdx]} c=${cVal.toFixed(2)} ${bar}${sweetTag} | Last=${pName} spd=${tel.speed.toFixed(1)} el=${tel.elevDeg.toFixed(1)}d\n` +
-            `Shot: ${sName} tgt=(${st.targetY.toFixed(2)},${st.targetZ.toFixed(2)}) az=${st.azimuthDeg.toFixed(1)}d el=${st.elevationDeg.toFixed(1)}d sig=${st.sigmaDeg.toFixed(1)}d onTgt=${st.onTarget} spd=${st.ballSpeed.toFixed(1)} d=${st.distanceToGoal.toFixed(1)}m t=${st.flightTimeEst.toFixed(2)}s | Hdr=${st.headerEligible ? 'OK' : '-'} eta=${st.headerEta.toFixed(2)} jumpY=${p.jumpY[ctrlIdx].toFixed(2)}`
+            `Shot: ${sName} tgt=(${st.targetY.toFixed(2)},${st.targetZ.toFixed(2)}) az=${st.azimuthDeg.toFixed(1)}d el=${st.elevationDeg.toFixed(1)}d sig=${st.sigmaDeg.toFixed(1)}d onTgt=${st.onTarget} spd=${st.ballSpeed.toFixed(1)} d=${st.distanceToGoal.toFixed(1)}m t=${st.flightTimeEst.toFixed(2)}s | Hdr=${st.headerEligible ? 'OK' : '-'} eta=${st.headerEta.toFixed(2)} jumpY=${p.jumpY[ctrlIdx].toFixed(2)}\n` +
+            (actionStats
+              ? `Action: ${actionStats.phase} kind=${actionStats.clipKind}(${actionStats.clipName || '-'}) t=${actionStats.clipTime.toFixed(2)}s w=${actionStats.weight.toFixed(2)} spdX=${actionStats.speedRatio.toFixed(2)}${actionStats.speedWarn ? '[WARN]' : ''} foot=${actionStats.kickFoot === 0 ? 'L' : 'R'} react=${actionStats.reactType}(${actionStats.reactTimer.toFixed(2)}s) | CMet: d=${actionStats.contactMeanDist.toFixed(2)}/${actionStats.contactMaxDist.toFixed(2)}m err=${actionStats.contactMeanErr.toFixed(2)}f`
+              : '')
           );
         })();
     }

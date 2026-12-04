@@ -1,5 +1,5 @@
 // @ts-check
-import { LOCO_STATES, ACTION_STATES } from './state.js';
+import { LOCO_STATES, ACTION_STATES, ACTION_CLIPS } from './state.js';
 import { computeVSprintMax } from './locomotion.js';
 import { nextFloat } from './rng.js';
 import {
@@ -67,6 +67,13 @@ export function stepBallControl(state, dt, tuning, _geometry) {
     }
     if (p.deflectCooldown[i] > 0) {
       p.deflectCooldown[i] = Math.max(0, p.deflectCooldown[i] - dt);
+    }
+    if (p.reactTimer[i] > 0) {
+      p.reactTimer[i] = Math.max(0, p.reactTimer[i] - dt);
+      if (p.reactTimer[i] === 0) {
+        p.reactDuration[i] = 0;
+        p.reactType[i] = ACTION_CLIPS.NONE;
+      }
     }
     p.shieldSide[i] = 0;
   }
@@ -342,6 +349,15 @@ export function stepBallControl(state, dt, tuning, _geometry) {
     }
 
     const postBallSpd = Math.hypot(b.vel[0], b.vel[2]);
+    const reactSec = tuning.anim?.actions?.reactSeconds ?? 0.45;
+    p.reactDuration[bestClaimant] = reactSec;
+    p.reactTimer[bestClaimant] = reactSec;
+    p.reactType[bestClaimant] =
+      trapType === TRAP_TYPES.THIGH
+        ? ACTION_CLIPS.TRAP_THIGH
+        : trapType === TRAP_TYPES.CHEST
+          ? ACTION_CLIPS.TRAP_CHEST
+          : ACTION_CLIPS.TRAP_GROUND;
     emit(state, EVENT_TYPES.TRAP, q, relSpd, by, 0, bestClaimant, trapType);
     emit(
       state,

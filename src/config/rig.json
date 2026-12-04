@@ -67,5 +67,20 @@
     "mixamorig5:RightHandThumb3",
     "mixamorig5:RightHandThumb4"
   ],
-  "clips": []
+  "clips": [
+    "Idle",
+    "Jog",
+    "Sprint",
+    "StrafeL",
+    "StrafeR",
+    "Walk",
+    "WalkBack",
+    "header",
+    "passLoft",
+    "passShort",
+    "shot",
+    "trapChest",
+    "trapGround",
+    "volley"
+  ]
 }

@@ -44,7 +44,9 @@ import { createEventLog } from './render/eventLog.js';
 import { createQualityManager } from './render/quality.js';
 import { createCameraRig } from './camera/cameraRig.js';
 import { createSkateMeter } from './tools/skateMeter.js';
+import { createContactMeter } from './tools/contactMeter.js';
 import { runClipMeasureTool } from './tools/clipMeasureTool.js';
+import { runActionMeasureTool } from './tools/actionMeasureTool.js';
 import { createDebugPanel } from './tools/debugPanel.js';
 import {
   runSprintFromRest,
@@ -174,6 +176,7 @@ const deviceInput = createDeviceInput({
   knockOnDoubleTapSeconds: tuning.ballControl.knockOnDoubleTapSeconds,
 });
 const skateMeter = createSkateMeter();
+const contactMeter = createContactMeter();
 
 const dribbleHudStats = {
   sepNow: 0,
@@ -201,6 +204,13 @@ function onSimEventFanout(slot) {
     dribbleHudStats.lastTrapQ = slot.a;
     dribbleHudStats.lastTrapType = slot.j;
   }
+  const cv = characterView;
+  if (cv) {
+    contactMeter.onSimEvent(slot, matchState, {
+      getPlayerPose: (i) => cv.getActionLayer().getPlayerPose(i),
+      getBoneWorldPos: (i, boneKey) => cv.getBoneWorldPos(i, boneKey),
+    });
+  }
 }
 
 /** @type {Awaited<ReturnType<typeof createCharacterView>> | null} */
@@ -209,6 +219,8 @@ let characterView = null;
 let viewMode = 'Characters';
 /** @type {ReturnType<typeof runClipMeasureTool> | null} */
 let lastMeasuredReport = null;
+/** @type {ReturnType<typeof runActionMeasureTool> | null} */
+let lastActionMeasureReport = null;
 
 const defaultAnimStats = { wIdle: 1, wWalk: 0, wJog: 0, wSprint: 0, leanPitch: 0, leanRoll: 0 };
 
@@ -492,6 +504,16 @@ const loop = createLoop({
     }
     const animStats = characterView ? characterView.getAnimController().getHudStats() : defaultAnimStats;
     const skateStats = skateMeter.getStats(ctrlSpd);
+    const actHud = characterView ? characterView.getActionLayer().getHudStats() : null;
+    const cmStats = contactMeter.getStats();
+    const actionHudStats = actHud
+      ? {
+          ...actHud,
+          contactMeanDist: cmStats.meanDist,
+          contactMaxDist: cmStats.maxDist,
+          contactMeanErr: cmStats.meanAbsFrameErr,
+        }
+      : undefined;
 
     ballView.update(matchState, alpha);
     eventLog.update(matchState, onSimEventFanout);
@@ -512,7 +534,8 @@ const loop = createLoop({
       animStats,
       skateStats,
       frameMs,
-      dribbleHudStats
+      dribbleHudStats,
+      actionHudStats
     );
     gameScene.scene.render();
   },
@@ -1022,6 +1045,62 @@ const debugPanel = createDebugPanel({
     });
     console.table([b]);
     return `Shots(20): onTgt=${b.onTargetPct.toFixed(0)}% goals=${b.goals} spd=${b.meanSpeed.toFixed(1)} tGoal=${b.meanTimeToGoal.toFixed(2)}s miss=${b.meanMissDist.toFixed(2)}m`;
+  },
+  onActionForceProcedural: (v) => {
+    characterView?.getActionLayer().setForceProcedural(v);
+  },
+  onActionTailToggle: (v) => {
+    characterView?.getActionLayer().setTailEnabled(v);
+  },
+  onActionStripRootY: (v) => {
+    characterView?.getActionLayer().setStripRootY(v);
+  },
+  onActionSpeedRatioWarn: (v) => {
+    characterView?.getActionLayer().setSpeedRatioWarn(v);
+  },
+  onActionPreviewClip: (key) => {
+    characterView?.getActionLayer().setPreviewClip(key);
+  },
+  onActionPreviewScale: (scale) => {
+    characterView?.getActionLayer().setPreviewTimeScale(scale);
+  },
+  onActionPreviewPauseAtContact: (v) => {
+    characterView?.getActionLayer().setPreviewPauseAtContact(v);
+  },
+  onMeasureActionClips: () => {
+    if (!characterView) return 'Character view not loaded';
+    const ctx = characterView.getActionMeasureContext();
+    lastActionMeasureReport = runActionMeasureTool(ctx.charCfg, ctx.instance0);
+    return lastActionMeasureReport.summary;
+  },
+  onApplyActionMarkers: () => {
+    if (!characterView) return 'Character view not loaded';
+    if (!lastActionMeasureReport) {
+      const ctx = characterView.getActionMeasureContext();
+      lastActionMeasureReport = runActionMeasureTool(ctx.charCfg, ctx.instance0);
+    }
+    const { charCfg } = characterView.getActionMeasureContext();
+    if (charCfg.actions && lastActionMeasureReport.suggested) {
+      Object.assign(charCfg.actions, lastActionMeasureReport.suggested);
+      return 'Applied action markers live';
+    }
+    return 'No action markers to apply';
+  },
+  onCopyActionJson: () => {
+    if (!lastActionMeasureReport) return 'Run Measure action clips first';
+    navigator.clipboard?.writeText(lastActionMeasureReport.json).catch(() => {});
+    return 'Copied action JSON to clipboard';
+  },
+  onAllPlayersKick: () => {
+    queuedSimActions.push(() => {
+      for (let k = 1; k <= 6; k++) {
+        matchState.players.actionState[k] = 2; // WINDUP
+        matchState.players.actionTimer[k] = 0.25;
+        matchState.players.actionDuration[k] = 0.25;
+        matchState.players.actionClipKind[k] = k % 2 === 0 ? 3 : 1;
+        matchState.players.kickFoot[k] = 1;
+      }
+    });
   },
 });
 

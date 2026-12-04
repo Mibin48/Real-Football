@@ -4,7 +4,16 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { NodeIO } from '@gltf-transform/core';
 
-const DEFAULT_BUDGET_KB = 4000;
+const DEFAULT_BUDGET_KB = 5000;
+
+/**
+ * Normalize Mixamo joint names (strip `mixamorig<digits>:?` prefix) for fallback matching.
+ * @param {string} name
+ * @returns {string}
+ */
+function stripMixamoPrefix(name) {
+  return name.replace(/^mixamorig\d*:?/, '');
+}
 
 /**
  * Collect joint node map (name -> Node) from a character gltf-transform Document.
@@ -36,10 +45,25 @@ function getJointMap(doc) {
  * and warns on duplicate clip names.
  * @param {import('@gltf-transform/core').Document} charDoc
  * @param {Array<{ clipName: string, doc: import('@gltf-transform/core').Document }>} clipEntries
+ * @param {{ stripHipsXZClips?: Set<string> }} [opts]
  * @returns {{ warnings: string[], clipDurations: Record<string, number> }}
  */
-export function mergeClipsIntoCharacter(charDoc, clipEntries) {
+export function mergeClipsIntoCharacter(charDoc, clipEntries, opts = {}) {
   const charJoints = getJointMap(charDoc);
+  const normCharJoints = new Map();
+  for (const [jName, jNode] of charJoints.entries()) {
+    const stripped = stripMixamoPrefix(jName);
+    if (stripped !== jName && !normCharJoints.has(stripped)) {
+      normCharJoints.set(stripped, jNode);
+    }
+  }
+  const resolveCharJoint = (/** @type {string} */ targetName) => {
+    const exact = charJoints.get(targetName);
+    if (exact) return exact;
+    const stripped = stripMixamoPrefix(targetName);
+    if (stripped !== targetName) return normCharJoints.get(stripped);
+    return undefined;
+  };
   const buffer = charDoc.getRoot().listBuffers()[0] ?? charDoc.createBuffer('animBuf');
   const existingNames = new Set(charDoc.getRoot().listAnimations().map((a) => a.getName()));
   /** @type {string[]} */
@@ -74,7 +98,7 @@ export function mergeClipsIntoCharacter(charDoc, clipEntries) {
       if (!targetName) continue;
       // Only treat as joint mismatch if it's a joint in the clip (or clip has no skins)
       const isJoint = clipJointNames.size === 0 || clipJointNames.has(targetName);
-      if (isJoint && !charJoints.has(targetName)) {
+      if (isJoint && !resolveCharJoint(targetName)) {
         mismatched.push(targetName);
       }
     }
@@ -99,14 +123,13 @@ export function mergeClipsIntoCharacter(charDoc, clipEntries) {
     for (const ch of channels) {
       const target = ch.getTargetNode();
       const targetName = target ? target.getName() : '';
+      const charTargetNode = targetName ? resolveCharJoint(targetName) : undefined;
       // Strip tracks that do not target character joints
-      if (!targetName || !charJoints.has(targetName)) {
+      if (!charTargetNode) {
         continue;
       }
-
-      const charTargetNode = charJoints.get(targetName);
       const srcSampler = ch.getSampler();
-      if (!srcSampler || !charTargetNode) continue;
+      if (!srcSampler) continue;
 
       let dstSampler = samplerMap.get(srcSampler);
       if (!dstSampler) {
@@ -125,10 +148,31 @@ export function mergeClipsIntoCharacter(charDoc, clipEntries) {
           .setType(srcIn.getType())
           .setArray(srcIn.getArray()?.slice() ?? new Float32Array(0))
           .setBuffer(buffer);
+        const dstOutArr = srcOut.getArray()?.slice() ?? new Float32Array(0);
+        if (
+          opts.stripHipsXZClips?.has(entry.clipName) &&
+          ch.getTargetPath() === 'translation' &&
+          stripMixamoPrefix(targetName) === 'Hips' &&
+          dstOutArr.length >= 3
+        ) {
+          const parentRot = charTargetNode.getParentNode()?.getRotation() ?? [0, 0, 0, 1];
+          const isArmatureX90 =
+            Math.abs(parentRot[0]) > 0.5 &&
+            Math.abs(parentRot[3]) > 0.5 &&
+            Math.abs(parentRot[1]) < 0.2 &&
+            Math.abs(parentRot[2]) < 0.2;
+          const horizIdx2 = isArmatureX90 ? 1 : 2;
+          const x0 = dstOutArr[0];
+          const h0 = dstOutArr[horizIdx2];
+          for (let k = 0; k < dstOutArr.length; k += 3) {
+            dstOutArr[k] = x0;
+            dstOutArr[k + horizIdx2] = h0;
+          }
+        }
         const dstOut = charDoc
           .createAccessor()
           .setType(srcOut.getType())
-          .setArray(srcOut.getArray()?.slice() ?? new Float32Array(0))
+          .setArray(dstOutArr)
           .setNormalized(srcOut.getNormalized())
           .setBuffer(buffer);
 
@@ -169,6 +213,8 @@ async function runCli() {
   let budgetKb = DEFAULT_BUDGET_KB;
   /** @type {Record<string, string>} */
   const nameMap = {};
+  /** @type {Set<string>} */
+  const stripHipsXZClips = new Set();
 
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--character') {
@@ -184,6 +230,11 @@ async function runCli() {
       for (const pair of raw.split(',')) {
         const [k, v] = pair.split('=');
         if (k && v) nameMap[k.trim()] = v.trim();
+      }
+    } else if (args[i] === '--strip-hips-xz') {
+      const raw = args[++i] ?? '';
+      for (const c of raw.split(',')) {
+        if (c.trim()) stripHipsXZClips.add(c.trim());
       }
     }
   }
@@ -210,7 +261,7 @@ async function runCli() {
     entries.push({ clipName, doc });
   }
 
-  const { warnings, clipDurations } = mergeClipsIntoCharacter(charDoc, entries);
+  const { warnings, clipDurations } = mergeClipsIntoCharacter(charDoc, entries, { stripHipsXZClips });
   for (const w of warnings) {
     console.warn(`[WARN] ${w}`);
   }

@@ -67,6 +67,90 @@ export const SHOT_TYPES = Object.freeze({
 });
 
 /** @readonly */
+export const ACTION_CLIPS = Object.freeze({
+  NONE: 0,
+  PASS_SHORT: 1,
+  PASS_LOFT: 2,
+  SHOT: 3,
+  VOLLEY: 4,
+  HEADER: 5,
+  TRAP_GROUND: 6,
+  TRAP_THIGH: 7,
+  TRAP_CHEST: 8,
+});
+
+/**
+ * Pure mapping from PASS_TYPES to ACTION_CLIPS.
+ * @param {number} passType
+ * @returns {number}
+ */
+export function actionClipKindForPass(passType) {
+  if (
+    passType === PASS_TYPES.GROUND ||
+    passType === PASS_TYPES.DRIVEN ||
+    passType === PASS_TYPES.THROUGH
+  ) {
+    return ACTION_CLIPS.PASS_SHORT;
+  }
+  if (
+    passType === PASS_TYPES.LOFT ||
+    passType === PASS_TYPES.CROSS ||
+    passType === PASS_TYPES.THROUGH_LOFT
+  ) {
+    return ACTION_CLIPS.PASS_LOFT;
+  }
+  return ACTION_CLIPS.NONE;
+}
+
+/**
+ * Pure mapping from SHOT_TYPES to ACTION_CLIPS.
+ * @param {number} shotType
+ * @returns {number}
+ */
+export function actionClipKindForShot(shotType) {
+  if (shotType === SHOT_TYPES.VOLLEY) return ACTION_CLIPS.VOLLEY;
+  if (
+    shotType === SHOT_TYPES.HEADER_SHOT ||
+    shotType === SHOT_TYPES.HEADER_PASS ||
+    shotType === SHOT_TYPES.HEADER_CLEAR
+  ) {
+    return ACTION_CLIPS.HEADER;
+  }
+  if (shotType !== SHOT_TYPES.NONE) return ACTION_CLIPS.SHOT;
+  return ACTION_CLIPS.NONE;
+}
+
+/**
+ * Unified pure mapping from action type + category flag to ACTION_CLIPS.
+ * @param {number} actionType
+ * @param {boolean} isShot
+ * @returns {number}
+ */
+export function actionClipKindFor(actionType, isShot) {
+  return isShot ? actionClipKindForShot(actionType) : actionClipKindForPass(actionType);
+}
+
+/**
+ * Choose kicking foot (0 = left, 1 = right) from facing angle and ball bearing.
+ * Right if Y-up cross(facing, bearing) <= 0 (ball on right side or tie); else left.
+ * @param {number} rotY
+ * @param {number} px
+ * @param {number} pz
+ * @param {number} bx
+ * @param {number} bz
+ * @returns {number}
+ */
+export function chooseKickFoot(rotY, px, pz, bx, bz) {
+  const dx = bx - px;
+  const dz = bz - pz;
+  if (dx * dx + dz * dz < 1e-8) return 1;
+  const fx = Math.sin(rotY);
+  const fz = Math.cos(rotY);
+  const crossY = fz * dx - fx * dz;
+  return crossY <= 0 ? 1 : 0;
+}
+
+/** @readonly */
 export const TASKS = Object.freeze({
   NONE: 0,
   RECEIVE: 1,
@@ -144,6 +228,13 @@ export function createMatchState(seed, tuning, geometry) {
   const headerTimer = new Float32Array(playerCount);
   const shotLockout = new Float32Array(playerCount);
   const sweetSpot = new Uint8Array(playerCount);
+  const actionDuration = new Float32Array(playerCount);
+  const kickFoot = new Uint8Array(playerCount);
+  const actionClipKind = new Uint8Array(playerCount);
+  const reactType = new Uint8Array(playerCount);
+  const reactTimer = new Float32Array(playerCount);
+  const reactDuration = new Float32Array(playerCount);
+  const jumpVy0 = new Float32Array(playerCount);
   const queuedTimer = new Float32Array(playerCount);
   const queuedCharge = new Float32Array(playerCount);
   const queuedButton = new Uint8Array(playerCount);
@@ -309,6 +400,13 @@ export function createMatchState(seed, tuning, geometry) {
       headerTimer,
       shotLockout,
       sweetSpot,
+      actionDuration,
+      kickFoot,
+      actionClipKind,
+      reactType,
+      reactTimer,
+      reactDuration,
+      jumpVy0,
     },
     inputs: {
       moveX: new Float32Array(inputSlots),
@@ -406,6 +504,13 @@ export function resetPlayersLocomotion(state) {
   p.headerTimer.fill(0);
   p.shotLockout.fill(0);
   p.sweetSpot.fill(0);
+  p.actionDuration.fill(0);
+  p.kickFoot.fill(0);
+  p.actionClipKind.fill(0);
+  p.reactType.fill(0);
+  p.reactTimer.fill(0);
+  p.reactDuration.fill(0);
+  p.jumpVy0.fill(0);
   clearInputs(state);
 }
 

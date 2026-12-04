@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { NodeIO } from '@gltf-transform/core';
 
-const DEFAULT_BUDGET_KB = 1500;
+const DEFAULT_BUDGET_KB = 5000;
 const MIN_HEIGHT_M = 1.5;
 const MAX_HEIGHT_M = 2.1;
 
@@ -92,9 +92,10 @@ function measureMeshHeight(doc) {
  * Validate a gltf-transform Document against a rig specification.
  * @param {import('@gltf-transform/core').Document} doc
  * @param {{ hips: string, joints: string[], clips: string[] }} rigSpec
+ * @param {{ actionClips?: Set<string> }} [opts]
  * @returns {{ errors: string[], warnings: string[] }}
  */
-export function validateGlbDocument(doc, rigSpec) {
+export function validateGlbDocument(doc, rigSpec, opts = {}) {
   /** @type {string[]} */
   const errors = [];
   /** @type {string[]} */
@@ -173,12 +174,64 @@ export function validateGlbDocument(doc, rigSpec) {
     }
 
     const channels = anim.listChannels();
+    let maxTime = 0;
     for (let c = 0; c < channels.length; c++) {
       const targetNode = channels[c].getTargetNode();
       const targetName = targetNode ? targetNode.getName() : '';
       if (!targetName || !expectedJoints.has(targetName)) {
         errors.push(
           `Animation "${clipName || a}" channel targets non-joint node "${targetName}"`
+        );
+      }
+      const sampler = channels[c].getSampler();
+      const inp = sampler?.getInput()?.getArray();
+      if (inp && inp.length > 0) {
+        const lastT = Number(inp[inp.length - 1]);
+        if (lastT > maxTime) maxTime = lastT;
+      }
+
+      // Action clip Hips XZ drift check (<= 0.25 m)
+      const isActionClip = opts.actionClips ? opts.actionClips.has(clipName) : false;
+      if (isActionClip && targetName === hipsName && channels[c].getTargetPath() === 'translation') {
+        const outAcc = sampler?.getOutput();
+        if (outAcc) {
+          const parentNode = hipsNode?.getParentNode();
+          const parentScale = parentNode?.getScale() ?? [1, 1, 1];
+          const parentRot = parentNode?.getRotation() ?? [0, 0, 0, 1];
+          const isArmatureX90 =
+            Math.abs(parentRot[0]) > 0.5 &&
+            Math.abs(parentRot[3]) > 0.5 &&
+            Math.abs(parentRot[1]) < 0.2 &&
+            Math.abs(parentRot[2]) < 0.2;
+          const horizIdx2 = isArmatureX90 ? 1 : 2;
+          let minX = Infinity;
+          let maxX = -Infinity;
+          let minZ = Infinity;
+          let maxZ = -Infinity;
+          const cnt = outAcc.getCount();
+          for (let k = 0; k < cnt; k++) {
+            const el = outAcc.getElement(k, [0, 0, 0]);
+            const wx = el[0] * parentScale[0];
+            const wz = el[horizIdx2] * parentScale[horizIdx2];
+            if (wx < minX) minX = wx;
+            if (wx > maxX) maxX = wx;
+            if (wz < minZ) minZ = wz;
+            if (wz > maxZ) maxZ = wz;
+          }
+          const drift = Math.hypot(maxX - minX, maxZ - minZ);
+          if (drift > 0.25) {
+            errors.push(
+              `Action clip "${clipName}" has Hips XZ drift ${drift.toFixed(3)} m (> 0.25 m)`
+            );
+          }
+        }
+      }
+    }
+
+    if (opts.actionClips && opts.actionClips.has(clipName)) {
+      if (maxTime < 0.2 || maxTime > 3.0) {
+        warnings.push(
+          `Action clip "${clipName}" duration ${maxTime.toFixed(3)} s is outside [0.2, 3.0] s`
         );
       }
     }
@@ -293,6 +346,24 @@ async function runCli() {
   }
 
   const rigSpec = JSON.parse(fs.readFileSync(rigJsonPath, 'utf8'));
+  const manifestPath = path.resolve(__dirname, '..', 'public', 'assets', 'characters', 'manifest.json');
+  /** @type {Set<string>} */
+  const actionClips = new Set();
+  if (fs.existsSync(manifestPath)) {
+    try {
+      const m = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+      for (const ch of m.characters ?? []) {
+        for (const spec of Object.values(ch.actions ?? {})) {
+          if (spec && typeof spec === 'object') {
+            if (typeof spec.name === 'string') actionClips.add(spec.name);
+            if (typeof spec.nameL === 'string') actionClips.add(spec.nameL);
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed manifest here; manifest validator handles it
+    }
+  }
   const files = collectGlbFiles(targetPath);
   if (files.length === 0) {
     console.error(`No .glb files found in ${targetPath}`);
@@ -305,7 +376,7 @@ async function runCli() {
   for (const file of files) {
     totalBytes += fs.statSync(file).size;
     const doc = await io.read(file);
-    const { errors, warnings } = validateGlbDocument(doc, rigSpec);
+    const { errors, warnings } = validateGlbDocument(doc, rigSpec, { actionClips });
     for (const w of warnings) {
       console.warn(`[WARN] ${file}: ${w}`);
     }

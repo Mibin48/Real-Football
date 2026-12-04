@@ -129,6 +129,22 @@ export async function createCharacterView(scene, tuning, initialState) {
       const found = inst.animationGroups.find((g) => g.name.endsWith(targetName) || g.name === targetName);
       groups[key] = found ?? null;
     }
+    if (charCfg.actions && typeof charCfg.actions === 'object') {
+      for (const [aKey, aSpec] of Object.entries(charCfg.actions)) {
+        if (!aSpec || typeof aSpec !== 'object') continue;
+        const specObj = /** @type {any} */ (aSpec);
+        const found = inst.animationGroups.find(
+          (g) => g.name.endsWith(specObj.name) || g.name === specObj.name
+        );
+        groups[`action_${aKey}`] = found ?? null;
+        if (specObj.nameL) {
+          const foundL = inst.animationGroups.find(
+            (g) => g.name.endsWith(specObj.nameL) || g.name === specObj.nameL
+          );
+          groups[`action_${aKey}_L`] = foundL ?? null;
+        }
+      }
+    }
 
     // Index TransformNodes for bones
     const allNodes = outerRoot.getDescendants(false);
@@ -141,9 +157,16 @@ export async function createCharacterView(scene, tuning, initialState) {
       head: null,
       leftFoot: null,
       rightFoot: null,
+      leftUpLeg: null,
+      leftLeg: null,
+      rightUpLeg: null,
+      rightLeg: null,
+      leftArm: null,
+      rightArm: null,
     };
     for (const bKey of Object.keys(bones)) {
       const boneName = charCfg.bones[bKey];
+      if (!boneName) continue;
       const foundNode = allNodes.find(
         (n) => n instanceof TransformNode && (n.name === `p${i}_${boneName}` || n.name === boneName)
       );
@@ -251,6 +274,14 @@ export async function createCharacterView(scene, tuning, initialState) {
     getStandingFootRestHeight: () => footRestHeight,
     getShadowCasters,
     getAnimController: () => animController,
+    getActionLayer: () => animController.actionLayer,
+    getBoneWorldPos: (/** @type {number} */ idx, /** @type {string} */ boneKey) => {
+      const b = instances[idx]?.bones?.[boneKey];
+      if (!b) return null;
+      const wp = b.getAbsolutePosition();
+      return { x: wp.x, y: wp.y, z: wp.z };
+    },
+    getActionMeasureContext: () => ({ charCfg, instance0: instances[0] }),
     getMeasureContext: () => ({ container, charCfg }),
     dispose() {
       animController.dispose();

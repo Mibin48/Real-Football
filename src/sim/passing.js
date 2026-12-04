@@ -1,5 +1,5 @@
 // @ts-check
-import { ACTION_STATES, PASS_TYPES, SHOT_TYPES, TASKS, LOCO_STATES } from './state.js';
+import { ACTION_STATES, PASS_TYPES, SHOT_TYPES, ACTION_CLIPS, TASKS, LOCO_STATES, actionClipKindForPass, chooseKickFoot } from './state.js';
 import { emit, EVENT_TYPES, PASS_CANCEL_REASONS, RELEASE_REASONS } from './events.js';
 import { nextFloat } from './rng.js';
 import { applyKick } from './ballActions.js';
@@ -306,6 +306,12 @@ export function requestAction(
   p.actionState[playerIdx] = ACTION_STATES.WINDUP;
   p.actionType[playerIdx] = passType;
   p.actionTimer[playerIdx] = windupDurationFor(passType, ps);
+  p.actionDuration[playerIdx] = p.actionTimer[playerIdx];
+  p.kickFoot[playerIdx] = chooseKickFoot(p.rotY[playerIdx], px, pz, state.ball.pos[0], state.ball.pos[2]);
+  p.actionClipKind[playerIdx] = actionClipKindForPass(passType);
+  p.reactTimer[playerIdx] = 0;
+  p.reactDuration[playerIdx] = 0;
+  p.reactType[playerIdx] = ACTION_CLIPS.NONE;
   p.chargeButton[playerIdx] = button;
   p.queuedCharge[playerIdx] = c;
   p.queuedType[playerIdx] = isTap ? 1 : 0; // 1 = tap (auto power), 0 = hold (manual)
@@ -603,6 +609,7 @@ function executeContactKick(state, i, tuning, geometry) {
   // Enter FOLLOW
   p.actionState[i] = ACTION_STATES.FOLLOW;
   p.actionTimer[i] = passType === PASS_TYPES.CROSS ? Math.max(ps.followSeconds, ps.followCarrySeconds) : ps.followSeconds;
+  p.actionDuration[i] = p.actionTimer[i];
   p.oneTouch[i] = 0;
 
   // Start RECEIVE on locked receiver & lane avoidance on nearby teammates
@@ -977,6 +984,12 @@ export function stepActions(state, dt, tuning, geometry) {
               p.actionState[i] = ACTION_STATES.WINDUP;
               p.actionType[i] = _resolveOut.type;
               p.actionTimer[i] = p.oneTouch[i] === 1 ? ps.oneTouchWindup : windupDurationFor(_resolveOut.type, ps);
+              p.actionDuration[i] = p.actionTimer[i];
+              p.kickFoot[i] = chooseKickFoot(p.rotY[i], p.pos[i * 3], p.pos[i * 3 + 2], b.pos[0], b.pos[2]);
+              p.actionClipKind[i] = actionClipKindForPass(_resolveOut.type);
+              p.reactTimer[i] = 0;
+              p.reactDuration[i] = 0;
+              p.reactType[i] = ACTION_CLIPS.NONE;
               p.queuedCharge[i] = _resolveOut.charge;
               p.queuedType[i] = _resolveOut.isTap ? 1 : 0;
               emit(state, EVENT_TYPES.PASS_STARTED, _resolveOut.charge, _resolveOut.type, 0, 0, i, _assistOut.target);
@@ -1047,6 +1060,12 @@ export function stepActions(state, dt, tuning, geometry) {
         p.actionState[i] = ACTION_STATES.WINDUP;
         p.actionType[i] = _resolveOut.type;
         p.actionTimer[i] = ps.oneTouchWindup;
+        p.actionDuration[i] = ps.oneTouchWindup;
+        p.kickFoot[i] = chooseKickFoot(p.rotY[i], p.pos[i * 3], p.pos[i * 3 + 2], b.pos[0], b.pos[2]);
+        p.actionClipKind[i] = actionClipKindForPass(_resolveOut.type);
+        p.reactTimer[i] = 0;
+        p.reactDuration[i] = 0;
+        p.reactType[i] = ACTION_CLIPS.NONE;
         p.queuedCharge[i] = _resolveOut.charge;
         p.queuedType[i] = _resolveOut.isTap ? 1 : 0;
         p.oneTouch[i] = 1;
@@ -1084,6 +1103,8 @@ export function stepActions(state, dt, tuning, geometry) {
       } else if (!isPoss) {
         p.actionState[i] = ACTION_STATES.NONE;
         p.actionType[i] = PASS_TYPES.NONE;
+        p.actionDuration[i] = 0;
+        p.actionClipKind[i] = ACTION_CLIPS.NONE;
         emit(state, EVENT_TYPES.PASS_CANCELLED, PASS_CANCEL_REASONS.LOST_BALL, 0, 0, 0, i, -1);
       } else {
         // Snap body toward locked receiver / aim direction up to snapMaxDeg total over windup
@@ -1110,6 +1131,8 @@ export function stepActions(state, dt, tuning, geometry) {
         p.actionState[i] = ACTION_STATES.NONE;
         p.actionType[i] = PASS_TYPES.NONE;
         p.shotType[i] = SHOT_TYPES.NONE;
+        p.actionDuration[i] = 0;
+        p.actionClipKind[i] = ACTION_CLIPS.NONE;
       }
     }
   }
