@@ -77,6 +77,59 @@ export const ACTION_CLIPS = Object.freeze({
   TRAP_GROUND: 6,
   TRAP_THIGH: 7,
   TRAP_CHEST: 8,
+  TACKLE_STAND: 9,
+});
+
+/** @readonly */
+export const TACKLE_STATES = Object.freeze({
+  NONE: 0,
+  WINDUP: 1,
+  ACTIVE: 2,
+  RECOVER: 3,
+  SLIDE: 4,
+  GETUP: 5,
+  FALL: 6,
+});
+
+/** @readonly */
+export const TACKLE_OUTCOMES = Object.freeze({
+  MISS: 0,
+  WON_LOOSE: 1,
+  WON_KEEP: 2,
+  FOUL: 3,
+});
+
+/** @readonly */
+export const GK_STATES = Object.freeze({
+  NONE: 0,
+  SET: 1,
+  RUSH: 2,
+  CLOSE_DOWN: 3,
+  REACT: 4,
+  DIVE: 5,
+  RECOVER: 6,
+  HOLD: 7,
+  DISTRIBUTE: 8,
+  CLEAR: 9,
+  PENALTY_SET: 10,
+});
+
+/** @readonly */
+export const GK_DIVES = Object.freeze({
+  NONE: 0,
+  LOW: 1,
+  HIGH: 2,
+  STEP: 3,
+  REFLEX: 4,
+});
+
+/** @readonly */
+export const SAVE_KINDS = Object.freeze({
+  CATCH: 0,
+  PARRY: 1,
+  TIP: 2,
+  PALM: 3,
+  FUMBLE: 4,
 });
 
 /**
@@ -249,6 +302,42 @@ export function createMatchState(seed, tuning, geometry) {
   const assistScore = new Float32Array(playerCount);
   const receiveTimer = new Float32Array(playerCount);
   const laneAvoidTimer = new Float32Array(playerCount);
+  const tackleState = new Uint8Array(playerCount);
+  const tackleTimer = new Float32Array(playerCount);
+  const tackleType = new Uint8Array(playerCount);
+  const tackleTarget = new Int8Array(playerCount);
+  const slideSpeed = new Float32Array(playerCount);
+  const slideDirX = new Float32Array(playerCount);
+  const slideDirZ = new Float32Array(playerCount);
+  const slideTime = new Float32Array(playerCount);
+  const slideFirstContact = new Uint8Array(playerCount);
+  const slideCooldown = new Float32Array(playerCount);
+  const fallTimer = new Float32Array(playerCount);
+  const blowByTimer = new Float32Array(playerCount);
+  const stretchTimer = new Float32Array(playerCount);
+  const stretchCooldown = new Float32Array(playerCount);
+  const speedCap = new Float32Array(playerCount);
+  const tackleStat = new Float32Array(playerCount);
+  const dribbleStat = new Float32Array(playerCount);
+  const strengthStat = new Float32Array(playerCount);
+  const gkState = new Uint8Array(playerCount);
+  const gkTimer = new Float32Array(playerCount);
+  const gkLock = new Float32Array(playerCount);
+  const gkReact = new Float32Array(playerCount);
+  const gkDiveDirX = new Float32Array(playerCount);
+  const gkDiveDirZ = new Float32Array(playerCount);
+  const gkDiveTime = new Float32Array(playerCount);
+  const gkDiveSpeed = new Float32Array(playerCount);
+  const gkHandsY = new Float32Array(playerCount);
+  const gkDiveKind = new Uint8Array(playerCount);
+  const gkTargetX = new Float32Array(playerCount);
+  const gkTargetZ = new Float32Array(playerCount);
+  const gkPlannedSave = new Uint8Array(playerCount);
+  const gkHoldTimer = new Float32Array(playerCount);
+  const gkPenaltySide = new Int8Array(playerCount);
+  const gkReflex = new Float32Array(playerCount);
+  const gkHandling = new Float32Array(playerCount);
+  const gkReachMult = new Float32Array(playerCount);
 
   for (let i = 0; i < 11; i++) {
     team[i] = 0;
@@ -288,6 +377,18 @@ export function createMatchState(seed, tuning, geometry) {
 
   shootStat.fill(tuning.shooting.shootStatDefault);
   aerialTarget.fill(-1);
+  tackleTarget.fill(-1);
+  tackleStat.fill(tuning.defending.tackleStatDefault);
+  dribbleStat.fill(tuning.defending.dribbleStatDefault);
+  strengthStat.fill(tuning.defending.strengthStatDefault);
+  gkPenaltySide.fill(2);
+  gkReflex.fill(tuning.goalkeeper.stats.reflex);
+  gkHandling.fill(tuning.goalkeeper.stats.handling);
+  gkReachMult.fill(tuning.goalkeeper.stats.reach);
+  gkState[0] = GK_STATES.SET;
+  gkState[11] = GK_STATES.SET;
+  const lastSwitchTick = new Int32Array(inputSlots);
+  lastSwitchTick.fill(-10000);
   return {
     meta: {
       seed,
@@ -407,6 +508,50 @@ export function createMatchState(seed, tuning, geometry) {
       reactTimer,
       reactDuration,
       jumpVy0,
+      tackleState,
+      tackleTimer,
+      tackleType,
+      tackleTarget,
+      slideSpeed,
+      slideDirX,
+      slideDirZ,
+      slideTime,
+      slideFirstContact,
+      slideCooldown,
+      fallTimer,
+      blowByTimer,
+      stretchTimer,
+      stretchCooldown,
+      speedCap,
+      tackleStat,
+      dribbleStat,
+      strengthStat,
+      gkState,
+      gkTimer,
+      gkLock,
+      gkReact,
+      gkDiveDirX,
+      gkDiveDirZ,
+      gkDiveTime,
+      gkDiveSpeed,
+      gkHandsY,
+      gkDiveKind,
+      gkTargetX,
+      gkTargetZ,
+      gkPlannedSave,
+      gkHoldTimer,
+      gkPenaltySide,
+      gkReflex,
+      gkHandling,
+      gkReachMult,
+    },
+    discipline: {
+      yellow: new Uint8Array(playerCount),
+      red: new Uint8Array(playerCount),
+      foulsA: 0,
+      foulsB: 0,
+      lastFoulTick: -1,
+      lastFoulSeverity: 0,
     },
     inputs: {
       moveX: new Float32Array(inputSlots),
@@ -421,6 +566,7 @@ export function createMatchState(seed, tuning, geometry) {
       jockeyTargetX: new Float32Array(inputSlots),
       jockeyTargetZ: new Float32Array(inputSlots),
       jockeyHasTarget: new Uint8Array(inputSlots),
+      lastSwitchTick,
     },
     events: createEventQueue(tuning.events.capacity),
     scenario: { id: '' },
@@ -445,6 +591,7 @@ export function clearInputs(state) {
   inp.jockeyTargetX.fill(0);
   inp.jockeyTargetZ.fill(0);
   inp.jockeyHasTarget.fill(0);
+  inp.lastSwitchTick.fill(-10000);
 }
 
 /**
@@ -511,6 +658,46 @@ export function resetPlayersLocomotion(state) {
   p.reactTimer.fill(0);
   p.reactDuration.fill(0);
   p.jumpVy0.fill(0);
+  p.tackleState.fill(0);
+  p.tackleTimer.fill(0);
+  p.tackleType.fill(0);
+  p.tackleTarget.fill(-1);
+  p.slideSpeed.fill(0);
+  p.slideDirX.fill(0);
+  p.slideDirZ.fill(0);
+  p.slideTime.fill(0);
+  p.slideFirstContact.fill(0);
+  p.slideCooldown.fill(0);
+  p.fallTimer.fill(0);
+  p.blowByTimer.fill(0);
+  p.stretchTimer.fill(0);
+  p.stretchCooldown.fill(0);
+  p.speedCap.fill(0);
+  p.gkState.fill(0);
+  p.gkState[0] = GK_STATES.SET;
+  p.gkState[11] = GK_STATES.SET;
+  p.gkTimer.fill(0);
+  p.gkLock.fill(0);
+  p.gkReact.fill(0);
+  p.gkDiveDirX.fill(0);
+  p.gkDiveDirZ.fill(0);
+  p.gkDiveTime.fill(0);
+  p.gkDiveSpeed.fill(0);
+  p.gkHandsY.fill(0);
+  p.gkDiveKind.fill(0);
+  p.gkTargetX.fill(0);
+  p.gkTargetZ.fill(0);
+  p.gkPlannedSave.fill(0);
+  p.gkHoldTimer.fill(0);
+  p.gkPenaltySide.fill(2);
+  if (state.discipline) {
+    state.discipline.yellow.fill(0);
+    state.discipline.red.fill(0);
+    state.discipline.foulsA = 0;
+    state.discipline.foulsB = 0;
+    state.discipline.lastFoulTick = -1;
+    state.discipline.lastFoulSeverity = 0;
+  }
   clearInputs(state);
 }
 

@@ -1,5 +1,7 @@
 // @ts-check
 
+import { TACKLE_STATES } from './state.js';
+
 /**
  * Recompute scalar speed and velocity heading from (vx, vz) for player `idx`.
  * Preserves old heading if speed < 0.05 m/s.
@@ -37,7 +39,18 @@ export function resolvePlayerSeparation(state, tuning) {
   for (let iter = 0; iter < 2; iter++) {
     for (let i = 0; i < count - 1; i++) {
       const i3 = i * 3;
+      const iProne =
+        p.tackleState[i] === TACKLE_STATES.SLIDE ||
+        p.tackleState[i] === TACKLE_STATES.GETUP ||
+        p.tackleState[i] === TACKLE_STATES.FALL;
       for (let j = i + 1; j < count; j++) {
+        if (p.team[i] !== p.team[j]) {
+          const jProne =
+            p.tackleState[j] === TACKLE_STATES.SLIDE ||
+            p.tackleState[j] === TACKLE_STATES.GETUP ||
+            p.tackleState[j] === TACKLE_STATES.FALL;
+          if (iProne || jProne) continue;
+        }
         const j3 = j * 3;
         const dx = pos[j3] - pos[i3];
         if (Math.abs(dx) > minDist) continue;

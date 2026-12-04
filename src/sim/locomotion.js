@@ -1,5 +1,14 @@
 // @ts-check
-import { LOCO_STATES, ACTION_STATES, PASS_TYPES, SHOT_TYPES, ACTION_CLIPS, TASKS } from './state.js';
+import {
+  LOCO_STATES,
+  ACTION_STATES,
+  PASS_TYPES,
+  SHOT_TYPES,
+  ACTION_CLIPS,
+  TASKS,
+  TACKLE_STATES,
+  GK_STATES,
+} from './state.js';
 import { resolvePlayerSeparation } from './playerSeparation.js';
 import { emit, EVENT_TYPES } from './events.js';
 
@@ -220,6 +229,74 @@ export function stepPlayers(state, dt, tuning, geometry) {
     const hasInput = m >= cfg.inputDeadzone;
     const thetaD = hasInput ? Math.atan2(dirX, dirZ) : p.heading[i];
 
+    const i3 = i * 3;
+    const ts = p.tackleState[i];
+    const gks = p.gkState[i];
+
+    if (ts === TACKLE_STATES.SLIDE) {
+      const sl = tuning.defending.slide;
+      let sSpd = Math.max(0, p.slideSpeed[i] - sl.decel * dt);
+      p.slideSpeed[i] = sSpd;
+      if (hasInput && sSpd > 0.1) {
+        const curTheta = Math.atan2(p.slideDirX[i], p.slideDirZ[i]);
+        const maxSteerStep = (tuning.defendingRad.slideSteer / Math.max(0.1, sl.maxSeconds)) * dt;
+        const nextTheta = rotateToward(curTheta, thetaD, maxSteerStep);
+        p.slideDirX[i] = Math.sin(nextTheta);
+        p.slideDirZ[i] = Math.cos(nextTheta);
+        p.heading[i] = nextTheta;
+        p.rotY[i] = nextTheta;
+      }
+      p.vel[i3] = p.slideDirX[i] * sSpd;
+      p.vel[i3 + 1] = 0;
+      p.vel[i3 + 2] = p.slideDirZ[i] * sSpd;
+      p.speed[i] = sSpd;
+      p.pos[i3] += p.vel[i3] * dt;
+      p.pos[i3 + 1] = 0;
+      p.pos[i3 + 2] += p.vel[i3 + 2] * dt;
+      p.animState[i] = p.locoState[i];
+      continue;
+    }
+
+    if (
+      ts === TACKLE_STATES.FALL ||
+      ts === TACKLE_STATES.GETUP ||
+      gks === GK_STATES.RECOVER
+    ) {
+      const spd = Math.max(0, p.speed[i] - 9.0 * dt);
+      p.speed[i] = spd;
+      p.vel[i3] = spd * Math.sin(p.heading[i]);
+      p.vel[i3 + 1] = 0;
+      p.vel[i3 + 2] = spd * Math.cos(p.heading[i]);
+      p.pos[i3] += p.vel[i3] * dt;
+      p.pos[i3 + 1] = 0;
+      p.pos[i3 + 2] += p.vel[i3 + 2] * dt;
+      p.animState[i] = LOCO_STATES.IDLE;
+      continue;
+    }
+
+    if (gks === GK_STATES.DIVE) {
+      if (p.jumpState[i] === 1) {
+        p.jumpVy[i] -= tuning.ball.gravity * dt;
+        p.jumpY[i] += p.jumpVy[i] * dt;
+        if (p.jumpY[i] <= 0) {
+          p.jumpY[i] = 0;
+          p.jumpVy[i] = 0;
+          p.jumpState[i] = 0;
+        }
+        p.pos[i3 + 1] = p.jumpY[i];
+      } else {
+        p.pos[i3 + 1] = 0;
+      }
+      p.pos[i3] += p.vel[i3] * dt;
+      p.pos[i3 + 2] += p.vel[i3 + 2] * dt;
+      p.animState[i] = LOCO_STATES.IDLE;
+      continue;
+    }
+
+    const inTackle = ts !== TACKLE_STATES.NONE;
+    const effHasInput = inTackle ? false : hasInput;
+    const effSprint = inTackle ? 0 : sprint;
+
     const vSprintMax = computeVSprintMax(p.speedStat[i], cfg);
     const sMult = computeStaminaMult(p.stamina[i], cfg);
     const isPossessor = state.ball.possessor === i;
@@ -234,11 +311,20 @@ export function stepPlayers(state, dt, tuning, geometry) {
         ? tuning.shooting.actionSpeedMult
         : tuning.passing.actionSpeedMult
       : 1.0;
+    const tackleMult = inTackle
+      ? p.tackleType[i] === 1
+        ? tuning.defending.poke.speedMult
+        : tuning.defending.stand.speedMult
+      : 1.0;
     const jumpMult = p.jumpState[i] === 1 ? 0.9 : 1.0;
-    const vTop = vSprintMax * sMult * dribbleMult * actionMult * jumpMult;
+    const blowByExtra = p.blowByTimer[i] > 0 ? tuning.defending.stand.blowByBoost : 0;
+    let vTop = vSprintMax * sMult * dribbleMult * actionMult * tackleMult * jumpMult + blowByExtra;
+    if (p.speedCap[i] > 0) {
+      vTop = Math.min(vTop, p.speedCap[i]);
+    }
+    const cappedSprint = p.speedCap[i] > 0 && p.speedCap[i] < cfg.jogSpeed ? 0 : effSprint;
 
-    const i3 = i * 3;
-    const isJockey = slot >= 0 && jockeyFlag === 1 && jockeyHasTarget === 1;
+    const isJockey = slot >= 0 && !inTackle && jockeyFlag === 1 && jockeyHasTarget === 1;
 
     if (isJockey) {
       // g) Jockey // spec 4.5
@@ -294,15 +380,16 @@ export function stepPlayers(state, dt, tuning, geometry) {
     } else {
       // a) Desired speed // spec 4.2
       let desired = 0;
-      if (hasInput) {
+      if (effHasInput) {
         if (m <= cfg.walkBandMax) {
           const walkT = (m - cfg.inputDeadzone) / (cfg.walkBandMax - cfg.inputDeadzone);
           desired = lerp(cfg.walkSpeed, cfg.jogSpeed, walkT) * sMult;
-        } else if (sprint === 1 && m > cfg.sprintStickMin && p.stamina[i] > 0) {
+        } else if (cappedSprint === 1 && m > cfg.sprintStickMin && p.stamina[i] > 0) {
           desired = vTop;
         } else {
           desired = cfg.jogSpeed * sMult;
         }
+        desired = Math.min(desired, vTop);
       }
 
       const delta = wrapAngle(thetaD - p.heading[i]);

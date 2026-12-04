@@ -460,6 +460,222 @@
       "baseErrorDeg": 3
     }
   },
+  "defending": {
+    "enabled": true,
+    "tackleStatDefault": 0.6,
+    "dribbleStatDefault": 0.6,
+    "strengthStatDefault": 0.6,
+    "stand": {
+      "windup": 0.10,
+      "active": 0.15,
+      "recovery": 0.20,
+      "reach": 1.1,
+      "halfWidth": 0.7,
+      "coneDeg": 55,
+      "baseP": 0.35,
+      "kStat": 0.30,
+      "facing": 0.20,
+      "turning": 0.15,
+      "shielding": 0.20,
+      "sprinting": 0.15,
+      "angleBonus": 0.10,
+      "pMin": 0.05,
+      "pMax": 0.90,
+      "knockMin": 1.5,
+      "knockMax": 3.0,
+      "keepChance": 0.4,
+      "failOut": 0.35,
+      "blowBySeconds": 0.6,
+      "blowByBoost": 1.0,
+      "speedMult": 0.4,
+      "carrierSprintSpeed": 6.0
+    },
+    "poke": {
+      "windup": 0.08,
+      "active": 0.12,
+      "recovery": 0.20,
+      "reach": 1.3,
+      "pPenalty": 0.15,
+      "speedMult": 0.6
+    },
+    "slide": {
+      "minSpeed": 3.0,
+      "initialSpeed": 7.0,
+      "maxInitialSpeed": 8.5,
+      "decel": 8.0,
+      "activeAfter": 0.10,
+      "endSpeed": 1.5,
+      "maxSeconds": 0.9,
+      "getUpSeconds": 0.30,
+      "length": 1.4,
+      "width": 0.5,
+      "bootReach": 1.2,
+      "steerDeg": 5,
+      "cooldown": 1.5,
+      "knockDistMin": 4.0,
+      "knockDistMax": 8.0,
+      "knockAngleDeg": 20,
+      "simultaneousFoul": 0.35,
+      "behindDeg": 120,
+      "sideDeg": 90,
+      "sideRelSpeed": 5.0,
+      "sevSpeed": 0.4,
+      "sevAngle": 0.35,
+      "sevFirst": 0.25,
+      "sevSpeedRef": 8.0,
+      "sevAngleStartDeg": 60,
+      "sevAngleSpanDeg": 90,
+      "yellow": 0.55,
+      "red": 0.85,
+      "fallMin": 1.2,
+      "fallMax": 1.8,
+      "victimBounceSpeed": 0.0
+    },
+    "stretch": {
+      "enabled": true,
+      "reach": 1.6,
+      "duration": 0.3,
+      "cooldown": 2.0,
+      "minBallSpeed": 4.0,
+      "maxHeight": 1.0,
+      "fastSpeed": 22,
+      "deflectChance": 0.4
+    },
+    "autoSwitch": {
+      "enabled": true,
+      "hysteresis": 0.25,
+      "lockSeconds": 0.45,
+      "jogSpeedForEta": 5.2
+    },
+    "carrierGhostFallGetup": true
+  },
+  "goalkeeper": {
+    "enabled": true,
+    "stats": {
+      "reflex": 0.75,
+      "handling": 0.75,
+      "reach": 1.0
+    },
+    "position": {
+      "offsetBase": 0.9,
+      "offsetRange": 4.5,
+      "offsetMin": 0.8,
+      "offsetMax": 4.5,
+      "offsetRefDist": 30,
+      "nearPostBias": 0.65,
+      "nearPostAngleDeg": 45,
+      "lateralSpeed": 4.5,
+      "lineMin": 0.5,
+      "arriveRadius": 0.15,
+      "hugNearPostFrac": 0.5,
+      "tightCornerDist": 9.0
+    },
+    "rush": {
+      "maxCarrierDist": 18.0,
+      "scoreThreshold": 0.35,
+      "speed": 7.0,
+      "closeDownDist": 5.0,
+      "closeDownSpeed": 3.0,
+      "lockSeconds": 0.8,
+      "backwardPassDist": 5.0,
+      "looseMargin": 1.0,
+      "lobScale": 0.5,
+      "claimRadius": 1.0,
+      "reachLogisticScale": 0.3,
+      "sweeperMinBox": 16.5,
+      "sweeperMaxDist": 28.0,
+      "sweeperMargin": 0.6,
+      "stayDist": 25.0
+    },
+    "react": {
+      "elite": 0.22,
+      "poor": 0.44,
+      "deceptionMult": 0.5,
+      "deceptionSpin": 90,
+      "deceptionKnuckle": 0.4
+    },
+    "dive": {
+      "speedStart": 1.5,
+      "speedPeak": 4.0,
+      "rampSeconds": 0.25,
+      "reachH": 1.12,
+      "reachV": 2.4,
+      "handsRadius": 0.38,
+      "tolerance": 0.06,
+      "lowY": 0.8,
+      "highY": 1.5,
+      "cornerZ": 2.2,
+      "extendSeconds": 0.25,
+      "maxSeconds": 0.55,
+      "recoverySeconds": 0.6,
+      "jumpApex": 0.6,
+      "minShotSpeed": 12.0,
+      "stepZ": 1.2
+    },
+    "catch": {
+      "base": 0.9,
+      "perSpeed": 0.025,
+      "speedRef": 10,
+      "deceptionK": 0.2,
+      "minP": 0.1,
+      "maxP": 0.95,
+      "maxSpeed": 20,
+      "minY": 0.4,
+      "maxY": 2.2,
+      "handsMax": 0.3,
+      "handlingBonus": 0.15
+    },
+    "parry": {
+      "angleMinDeg": 15,
+      "angleMaxDeg": 35,
+      "speedMult": 0.45,
+      "jitterDeg": 12,
+      "zDeadband": 0.3
+    },
+    "tipOver": {
+      "chance": 0.5,
+      "minY": 1.5,
+      "minAbsZ": 2.2,
+      "upSpeed": 4.0,
+      "outSpeed": 3.0
+    },
+    "palm": {
+      "minSpeed": 26,
+      "speedMult": 0.3
+    },
+    "fumble": {
+      "chance": 0.04,
+      "minSpeed": 25,
+      "maxY": 0.5,
+      "dropMin": 0.5,
+      "dropMax": 1.0
+    },
+    "reflex": {
+      "maxDist": 8.0,
+      "minSpeed": 25,
+      "chance": 0.35
+    },
+    "distribution": {
+      "holdMin": 1.0,
+      "holdMax": 2.0,
+      "autoSeconds": 6.0,
+      "rollSpeed": 16,
+      "rollMaxDist": 28,
+      "puntSpeed": 28,
+      "puntElevDeg": 31,
+      "minTargetDist": 12,
+      "clearSpeed": 24,
+      "clearElevDeg": 20
+    },
+    "penalty": {
+      "sideProbs": [0.45, 0.45, 0.10],
+      "saveWindow": 1.0,
+      "saveChance": 0.55,
+      "maxSaveSpeed": 28,
+      "hardCornerY": 1.8,
+      "hardCornerSaveChance": 0.10
+    }
+  },
   "input": {
     "keyboardWalkScale": 0.4,
     "gamepadDeadzone": 0.15,

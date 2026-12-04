@@ -24,6 +24,15 @@ export const EVENT_TYPES = Object.freeze({
   SHOT_KICKED: 19,
   HEADER: 20,
   JUMP: 21,
+  TACKLE_STARTED: 22,
+  TACKLE_RESULT: 23,
+  SLIDE_STARTED: 24,
+  CARD: 25,
+  GK_DIVE: 26,
+  GK_SAVE: 27,
+  GK_RUSH: 28,
+  GK_DISTRIBUTE: 29,
+  STRETCH: 30,
 });
 
 /** @readonly */

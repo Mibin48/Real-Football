@@ -4,6 +4,7 @@
 const TYPED_ARRAY_CONSTRUCTORS = {
   Float64Array,
   Float32Array,
+  Int32Array,
   Uint16Array,
   Uint8Array,
   Int16Array,
@@ -23,6 +24,7 @@ export function serializeState(value) {
   if (
     value instanceof Float64Array ||
     value instanceof Float32Array ||
+    value instanceof Int32Array ||
     value instanceof Uint16Array ||
     value instanceof Uint8Array ||
     value instanceof Int16Array ||

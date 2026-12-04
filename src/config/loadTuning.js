@@ -62,6 +62,23 @@ import defaultAnim from './anim.json' with { type: 'json' };
  *       low: [number, number],
  *       chip: [number, number],
  *     },
+ *   },
+ *   defendingRad: {
+ *     standCone: number,
+ *     slideSteer: number,
+ *     slideKnockAngle: number,
+ *     slideBehind: number,
+ *     slideSide: number,
+ *     slideSevAngleStart: number,
+ *     slideSevAngleSpan: number,
+ *   },
+ *   goalkeeperRad: {
+ *     nearPostAngle: number,
+ *     parryAngleMin: number,
+ *     parryAngleMax: number,
+ *     parryJitter: number,
+ *     puntElev: number,
+ *     clearElev: number,
  *   }
  * }} TuningConfig
  */
@@ -128,6 +145,46 @@ const UNIT_INTERVAL_KEYS = new Set([
   'powerAccuracyPenalty',
   'powerAccuracyChargeAbove',
   'incomingFactor',
+  'tackleStatDefault',
+  'dribbleStatDefault',
+  'strengthStatDefault',
+  'baseP',
+  'kStat',
+  'facing',
+  'turning',
+  'shielding',
+  'sprinting',
+  'angleBonus',
+  'pMin',
+  'pMax',
+  'keepChance',
+  'speedMult',
+  'pPenalty',
+  'simultaneousFoul',
+  'sevSpeed',
+  'sevAngle',
+  'sevFirst',
+  'yellow',
+  'red',
+  'deflectChance',
+  'reflex',
+  'handling',
+  'nearPostBias',
+  'hugNearPostFrac',
+  'scoreThreshold',
+  'lobScale',
+  'deceptionMult',
+  'deceptionKnuckle',
+  'tolerance',
+  'base',
+  'perSpeed',
+  'deceptionK',
+  'handsMax',
+  'handlingBonus',
+  'zDeadband',
+  'chance',
+  'saveChance',
+  'hardCornerSaveChance',
 ]);
 
 const NON_NEGATIVE_KEYS = new Set([
@@ -153,6 +210,7 @@ const NON_NEGATIVE_KEYS = new Set([
   'loftBackspin',
   'sidespin',
   'manual',
+  'victimBounceSpeed',
 ]);
 
 /**
@@ -249,7 +307,8 @@ function validateFields(node, path) {
         path === 'shootingRad.baseElev' ||
         path === 'anim.proceduralKick' ||
         key === 'finesseSpin' ||
-        key === 'dipSpin')
+        key === 'dipSpin' ||
+        key === 'sideProbs')
     ) {
       if (val.length < 2 || val.some((x) => typeof x !== 'number' || !Number.isFinite(x))) {
         throw new Error(`Invalid range array for "${fullPath}"`);
@@ -423,6 +482,27 @@ export function loadTuning(raw = defaultTuning, rawAnim = defaultAnim) {
       low: [sh.baseElevDeg.low[0] * degToRad, sh.baseElevDeg.low[1] * degToRad],
       chip: [sh.baseElevDeg.chip[0] * degToRad, sh.baseElevDeg.chip[1] * degToRad],
     },
+  };
+
+  const df = cloned.defending;
+  cloned.defendingRad = {
+    standCone: df.stand.coneDeg * degToRad,
+    slideSteer: df.slide.steerDeg * degToRad,
+    slideKnockAngle: df.slide.knockAngleDeg * degToRad,
+    slideBehind: df.slide.behindDeg * degToRad,
+    slideSide: df.slide.sideDeg * degToRad,
+    slideSevAngleStart: df.slide.sevAngleStartDeg * degToRad,
+    slideSevAngleSpan: df.slide.sevAngleSpanDeg * degToRad,
+  };
+
+  const gk = cloned.goalkeeper;
+  cloned.goalkeeperRad = {
+    nearPostAngle: gk.position.nearPostAngleDeg * degToRad,
+    parryAngleMin: gk.parry.angleMinDeg * degToRad,
+    parryAngleMax: gk.parry.angleMaxDeg * degToRad,
+    parryJitter: gk.parry.jitterDeg * degToRad,
+    puntElev: gk.distribution.puntElevDeg * degToRad,
+    clearElev: gk.distribution.clearElevDeg * degToRad,
   };
 
   return deepFreeze(cloned);

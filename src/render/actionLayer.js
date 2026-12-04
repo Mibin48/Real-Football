@@ -208,7 +208,7 @@ export function createActionLayer(instances, charManifest, tuning) {
           p.actionState[i] !== ACTION_STATES.NONE ||
           p.jumpState[i] !== 0 ||
           p.reactTimer[i] > 0 ||
-          Math.abs(p.speed[i] - tail.startSpeed) > 3.0 ||
+          Math.abs(p.speed[i] - tail.startSpeed) > (actCfg.tailCancelSpeedDelta ?? 5.5) ||
           tail.elapsed >= actCfg.blendOutSeconds
         ) {
           tail.active = false;
@@ -223,11 +223,13 @@ export function createActionLayer(instances, charManifest, tuning) {
           ? p.actionClipKind[i]
           : p.jumpState[i] !== 0 && p.actionClipKind[i] === ACTION_CLIPS.HEADER
             ? ACTION_CLIPS.HEADER
-            : p.reactTimer[i] > 0
-              ? p.reactType[i]
-              : tail.active
-                ? tail.clipKind
-                : 0;
+            : p.actionClipKind[i] === ACTION_CLIPS.TACKLE_STAND
+              ? ACTION_CLIPS.TACKLE_STAND
+              : p.reactTimer[i] > 0
+                ? p.reactType[i]
+                : tail.active
+                  ? tail.clipKind
+                  : 0;
 
       if (activeKind === 0) {
         if (activeGroupKey[i]) {
@@ -255,6 +257,27 @@ export function createActionLayer(instances, charManifest, tuning) {
           hudStats.reactTimer = p.reactTimer[i];
           hudStats.clipName = '';
         }
+        continue;
+      }
+
+      if (activeKind === ACTION_CLIPS.TACKLE_STAND) {
+        if (activeGroupKey[i]) {
+          const oldG = grpMap[activeGroupKey[i]];
+          if (oldG) {
+            oldG.setWeightForAllAnimatables(0);
+            oldG.pause();
+          }
+          activeGroupKey[i] = '';
+        }
+        pPose.clipKind = ACTION_CLIPS.TACKLE_STAND;
+        pPose.clipTime = 0;
+        pPose.weight = 1;
+        pPose.phase = 'tackle';
+        pPose.speedRatio = 1;
+        pPose.clipName = 'procedural_tackle';
+        pPose.usedProcedural = true;
+        pPose.stripRootY = false;
+        playerTau[i] = p.tackleState[i] === 2 ? 1.0 : p.stretchTimer[i] > 0 ? 0.85 : 0.6;
         continue;
       }
 

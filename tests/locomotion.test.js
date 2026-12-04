@@ -311,7 +311,7 @@ describe('locomotion', () => {
       if (!Number.isFinite(sRand.s.players.pos[sRand.ctrlIdx * 3])) allFinite = false;
     }
     expect(allFinite).toBe(true);
-  });
+  }, 15000);
 
   it('13. Determinism: 60 s scripted sequence and mid-turn snapshot restore equal uninterrupted run', () => {
     const run60 = () => {

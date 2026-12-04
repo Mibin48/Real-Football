@@ -1,24 +1,25 @@
 {
-  "blendSmoothTau": 0.06,
+  "blendSmoothTau": 0.09,
   "pitchPerAccel": 0.012,
   "maxPitchFwd": 0.20,
   "maxPitchBack": 0.12,
   "rollPerLateral": 0.012,
   "maxRoll": 0.35,
-  "leanTau": 0.08,
+  "leanTau": 0.10,
   "turnRollBoost": 1.5,
   "lookAtFrontConeDeg": 120,
   "lookAtMaxYawDeg": 35,
   "lookAtMaxPitchDeg": 15,
   "lookAtNeckShare": 0.6,
   "lookAtHeadShare": 0.4,
-  "lookAtTau": 0.12,
+  "lookAtTau": 0.14,
   "actions": {
-    "blendInSeconds": 0.05,
-    "blendOutSeconds": 0.15,
+    "blendInSeconds": 0.06,
+    "blendOutSeconds": 0.22,
     "followNaturalSpeed": 1.0,
-    "reactSeconds": 0.45,
-    "speedRatioWarn": 2.5
+    "reactSeconds": 0.50,
+    "speedRatioWarn": 2.5,
+    "tailCancelSpeedDelta": 5.5
   },
   "proceduralKick": {
     "kickHipPitch": [-0.55, 1.10, 0.60],

@@ -1,5 +1,5 @@
 // @ts-check
-import { LOCO_STATES, ACTION_STATES, ACTION_CLIPS } from './state.js';
+import { LOCO_STATES, ACTION_STATES, ACTION_CLIPS, TACKLE_STATES, GK_STATES } from './state.js';
 import { computeVSprintMax } from './locomotion.js';
 import { nextFloat } from './rng.js';
 import {
@@ -102,7 +102,9 @@ export function stepBallControl(state, dt, tuning, _geometry) {
   let curPossREff = bc.controlRadius;
   let curPossInCone = false;
 
-  if (curPoss >= 0 && curPoss < count) {
+  if (curPoss >= 0 && curPoss < count && p.gkState[curPoss] === GK_STATES.HOLD) {
+    curPossValid = true;
+  } else if (curPoss >= 0 && curPoss < count) {
     const c3 = curPoss * 3;
     const cdx = bx - p.pos[c3];
     const cdz = bz - p.pos[c3 + 2];
@@ -154,6 +156,16 @@ export function stepBallControl(state, dt, tuning, _geometry) {
 
   for (let i = 0; i < count; i++) {
     if (i === curPoss) continue;
+    const ts = p.tackleState[i];
+    if (
+      ts === TACKLE_STATES.SLIDE ||
+      ts === TACKLE_STATES.GETUP ||
+      ts === TACKLE_STATES.FALL ||
+      p.gkState[i] === GK_STATES.DIVE ||
+      p.gkState[i] === GK_STATES.RECOVER
+    ) {
+      continue;
+    }
     const i3 = i * 3;
     const px = p.pos[i3];
     const pz = p.pos[i3 + 2];

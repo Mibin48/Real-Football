@@ -275,6 +275,8 @@ export async function createCharacterView(scene, tuning, initialState) {
     getShadowCasters,
     getAnimController: () => animController,
     getActionLayer: () => animController.actionLayer,
+    getInstances: () => instances,
+    getBaseInnerY: () => groundOffsetY,
     getBoneWorldPos: (/** @type {number} */ idx, /** @type {string} */ boneKey) => {
       const b = instances[idx]?.bones?.[boneKey];
       if (!b) return null;

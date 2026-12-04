@@ -23,3 +23,9 @@
 - Action clips start at their backswing marker when WINDUP begins (no anticipation play during CHARGING) and are time-warped to the sim windup/follow durations; the HUD shows the speed-up ratio. Ratios above 2.5x look rushed.
 - Asset budget raised to 5000 KB for merged character + action clips; revisit with meshopt/Draco + KTX2 in Phase 13.
 - Deferred clips: throw-in (Phase 8), GK dives (Phase 7), slide tackle/stumble/fall (Phase 7/11).
+- Fouls are recorded (FOUL_CALLED event, counters, cards) but NOT enforced in Phase 7; play continues. Whistles, free kicks, advantage and send-offs arrive in Phase 8.
+- Poke (spec 5.1) has its own key (N); TACKLE tap = standing tackle, TACKLE hold = jockey (spec 9.6 left poke unmapped).
+- Keeper dive numbers (spec 5.8) make most shots saveable; reaction and dive speed were tuned to the save-rate targets in docs/GK_RESULTS.md.
+- Deferred to Phase 11: shoulder charge, micro-tug, second-defender press, mocap clips for slide/stumble/fall/GK dives. Slide, fall and dive poses are procedural in Phase 7.
+- Parry direction uses the sign of ball z at contact; for |z| < 0.3 m it follows the ball's lateral velocity sign.
+- Opponents are NOT held outside the box while the keeper holds the ball (needs match flow).

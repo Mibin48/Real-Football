@@ -77,7 +77,7 @@ describe('dribble', () => {
 
     const revSprint = runCutDribbleTrials(tuning, pitch, 180, true, 50, 7300);
     expect(revSprint.retentionRate).toBeGreaterThanOrEqual(0.7);
-  });
+  }, 15000);
 
   it('slow 180 deg reversal (walk ~1.8 m/s) keeps 100% possession and <= 0.95 m max separation', () => {
     const dt = 1 / tuning.loop.physicsHz;

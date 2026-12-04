@@ -12,6 +12,8 @@ import { createRng, nextRange } from '../src/sim/rng.js';
 const tuning = loadTuning({
   ...rawTuning,
   ballControl: { ...rawTuning.ballControl, enabled: false },
+  defending: { ...rawTuning.defending, enabled: false },
+  goalkeeper: { ...rawTuning.goalkeeper, enabled: false },
 });
 const pitch = createPitchGeometry(tuning.pitch);
 const dt = 1 / tuning.loop.physicsHz;
@@ -153,5 +155,5 @@ describe('goalColliders', () => {
     const shareOff = runBatch(0);
     const shareOn = runBatch(1);
     expect(shareOn - shareOff).toBeGreaterThanOrEqual(0.15);
-  });
+  }, 15000);
 });

@@ -106,7 +106,8 @@ export function computeActionPose(p, clipSpec, tail, cfg, out) {
     const tSinceStart = u * p.actionDuration;
     out.clipKind = p.actionClipKind;
     out.clipTime = bs + u * (ct - bs);
-    out.weight = blendIn > 1e-6 ? smoothstep(0, blendIn, tSinceStart) : 1;
+    const effBlendIn = Math.min(blendIn, p.actionDuration * 0.85);
+    out.weight = effBlendIn > 1e-6 ? smoothstep(0, effBlendIn, tSinceStart) : 1;
     out.phase = 'windup';
     out.speedRatio = (ct - bs) / p.actionDuration;
     return;

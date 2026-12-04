@@ -15,6 +15,8 @@ export const FINESSE = 256;
 export const CHIP = 512;
 export const LOW = 1024;
 export const DIP = 2048;
+/** Bit 4096: standing poke tackle (keyboard N, gamepad button 11 placeholder). */
+export const POKE = 4096;
 
 /**
  * Resolve at most one shot modifier from `held` bits.
@@ -30,7 +32,7 @@ export function resolveShotModifier(held) {
   return 0;
 }
 
-const NON_TACKLE_MASK = PASS | THROUGH | SHOOT | SLIDE | SWITCH | LOB;
+const NON_TACKLE_MASK = PASS | THROUGH | SHOOT | SLIDE | SWITCH | LOB | POKE;
 
 /**
  * @typedef {Object} InputSnapshot
@@ -92,6 +94,7 @@ export function mapKeyboard(keysDown, inputCfg, out = { moveX: 0, moveY: 0, spri
   if (keysDown.has('KeyL')) held |= SHOOT;
   if (keysDown.has('KeyU')) held |= TACKLE;
   if (keysDown.has('KeyI')) held |= SLIDE;
+  if (keysDown.has('KeyN')) held |= POKE;
   if (keysDown.has('Space')) held |= SWITCH;
   if (keysDown.has('KeyO')) held |= LOB;
   if (keysDown.has('KeyE')) held |= FINESSE;
@@ -143,8 +146,9 @@ export function mapGamepad(axes, buttons, inputCfg, out = { moveX: 0, moveY: 0, 
     if (buttons[2]?.pressed) held |= TACKLE;
     if (buttons[4]?.pressed) held |= SLIDE;
     if (buttons[5]?.pressed) held |= SWITCH;
-    // Gamepad button 10 (L3) = LOB (placeholder)
+    // Gamepad button 10 (L3) = LOB, button 11 = POKE (placeholders)
     if (buttons[10]?.pressed) held |= LOB;
+    if (buttons[11]?.pressed) held |= POKE;
     if (buttons[7]?.pressed || (buttons[7]?.value ?? 0) > 0.5) sprint = 1;
     if (buttons[6]?.pressed || (buttons[6]?.value ?? 0) > 0.5) jockey = 1;
   }

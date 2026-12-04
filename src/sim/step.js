@@ -2,6 +2,8 @@
 import { syncPrevTransforms } from './state.js';
 import { stepBall } from './ballPhysics.js';
 import { stepActions, stepPassingLogic } from './passing.js';
+import { stepDefending, stepAutoSwitch } from './defending.js';
+import { stepGoalkeepers, stepGoalkeepersLogic } from './goalkeeper.js';
 import { stepBallControl } from './ballControl.js';
 import { stepPlayers } from './locomotion.js';
 
@@ -21,6 +23,8 @@ export function physicsStep(state, dt, tuning, geometry) {
 
   stepPlayers(state, dt, tuning, geometry);
   stepActions(state, dt, tuning, geometry);
+  stepDefending(state, dt, tuning, geometry);
+  stepGoalkeepers(state, dt, tuning, geometry);
   stepBallControl(state, dt, tuning, geometry);
   stepBall(state, dt, tuning, geometry);
 
@@ -30,7 +34,7 @@ export function physicsStep(state, dt, tuning, geometry) {
 }
 
 /**
- * Advance simulation logic (30 Hz passing preview assist & receiver steering).
+ * Advance simulation logic (30 Hz passing preview assist, receiver steering, auto-switch, GK planning).
  * @param {import('./state.js').MatchState} state
  * @param {number} _dt
  * @param {Readonly<import('../config/loadTuning.js').TuningConfig>} [tuning]
@@ -40,5 +44,7 @@ export function logicStep(state, _dt, tuning, geometry) {
   state.meta.logicTick++;
   if (tuning && geometry) {
     stepPassingLogic(state, tuning, geometry);
+    stepAutoSwitch(state, tuning);
+    stepGoalkeepersLogic(state, tuning, geometry);
   }
 }

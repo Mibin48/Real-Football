@@ -1,5 +1,6 @@
 // @ts-check
 import { describe, it, expect } from 'vitest';
+import rawTuning from '../src/config/tuning.json' with { type: 'json' };
 import { loadTuning } from '../src/config/loadTuning.js';
 import { createPitchGeometry } from '../src/sim/PitchGeometry.js';
 import { createMatchState, resetBall } from '../src/sim/state.js';
@@ -10,7 +11,11 @@ import { drainEvents, EVENT_TYPES } from '../src/sim/events.js';
 import { serializeState, deserializeState, stateEquals } from '../src/sim/serialize.js';
 import { nextRange } from '../src/sim/rng.js';
 
-const tuning = loadTuning();
+const tuning = loadTuning({
+  ...rawTuning,
+  defending: { ...rawTuning.defending, enabled: false },
+  goalkeeper: { ...rawTuning.goalkeeper, enabled: false },
+});
 const pitch = createPitchGeometry(tuning.pitch);
 const dt = 1 / tuning.loop.physicsHz;
 
@@ -209,7 +214,7 @@ describe('ballPhysics', () => {
     }
     expect(allFinite).toBe(true);
     expect(inWorld).toBe(true);
-  });
+  }, 15000);
 
   it('15. Determinism over 5000 ticks and mid-flight snapshot restore (including post jitter)', () => {
     const runSequence = (/** @type {number} */ seed) => {

@@ -11,6 +11,8 @@ import { applyKick } from '../src/sim/ballActions.js';
 const tuning = loadTuning({
   ...rawTuning,
   ballControl: { ...rawTuning.ballControl, enabled: false },
+  defending: { ...rawTuning.defending, enabled: false },
+  goalkeeper: { ...rawTuning.goalkeeper, enabled: false },
 });
 const pitch = createPitchGeometry(tuning.pitch);
 const dt = 1 / tuning.loop.physicsHz;

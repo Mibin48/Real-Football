@@ -1,7 +1,14 @@
 // @ts-check
 import GUI from 'lil-gui';
 import { EVENT_TYPES } from '../sim/events.js';
-import { LOCO_STATES, ACTION_STATES, PASS_TYPES, SHOT_TYPES } from '../sim/state.js';
+import {
+  LOCO_STATES,
+  ACTION_STATES,
+  PASS_TYPES,
+  SHOT_TYPES,
+  TACKLE_STATES,
+  GK_STATES,
+} from '../sim/state.js';
 import { computeStaminaMult, computeVSprintMax, strideLengthAt, cyclesPerSecondAt } from '../sim/locomotion.js';
 import { computeTouchInterval } from '../sim/dribbleMath.js';
 import { computeCharge } from '../sim/passMath.js';
@@ -15,6 +22,8 @@ const TRAP_TYPE_NAMES = ['GROUND', 'THIGH', 'CHEST', 'POOR'];
 const ACTION_STATE_NAMES = ['NONE', 'CHARGING', 'WINDUP', 'FOLLOW'];
 const PASS_TYPE_NAMES = ['NONE', 'GROUND', 'DRIVEN', 'LOFT', 'CROSS', 'THROUGH', 'THROUGH_LOFT'];
 const SHOT_TYPE_NAMES = ['NONE', 'NORMAL', 'POWER', 'FINESSE', 'DIP', 'CHIP', 'LOW', 'VOLLEY', 'HDR_SHOT', 'HDR_PASS', 'CLEAR', 'HDR_CLR'];
+const TACKLE_STATE_NAMES = ['NONE', 'WINDUP', 'ACTIVE', 'RECOVER', 'SLIDE', 'GETUP', 'FALL'];
+const GK_STATE_NAMES = ['NONE', 'SET', 'RUSH', 'CLOSE_DOWN', 'REACT', 'DIVE', 'RECOVER', 'HOLD', 'DISTRIBUTE', 'CLEAR', 'PENALTY_SET'];
 
 /**
  * @typedef {Object} KickParams
@@ -73,6 +82,14 @@ const SHOT_TYPE_NAMES = ['NONE', 'NORMAL', 'POWER', 'FINESSE', 'DIP', 'CHIP', 'L
  * @property {(deg: number) => void} onLookAtMaxPitchChange
  * @property {(all22: boolean) => void} onAnimateAll22Change
  * @property {() => string} onMeasureClips
+ * @property {any} [liveSimTuning]
+ * @property {() => void} [onForceTackle]
+ * @property {() => void} [onForceSlide]
+ * @property {(v: boolean) => void} [onDefendVisToggle]
+ * @property {(v: boolean) => void} [onGkVisToggle]
+ * @property {() => string} [onFireGkShots]
+ * @property {() => string} [onRunPenaltySeries]
+ * @property {() => void} [onResetDiscipline]
  * @property {() => void} onApplyMeasuredAnchors
  * @property {() => void} onCopyMeasuredJson
  * @property {(show: boolean) => void} onShowFootstepEventsChange
@@ -132,7 +149,8 @@ const SHOT_TYPE_NAMES = ['NONE', 'NORMAL', 'POWER', 'FINESSE', 'DIP', 'CHIP', 'L
  * Must be created/destroyed from main.js only.
  * @param {DebugPanelOptions} options
  */
-export function createDebugPanel({
+export function createDebugPanel(options) {
+  const {
   tuning,
   livePlayerCfg,
   seed,
@@ -221,7 +239,7 @@ export function createDebugPanel({
   onApplyActionMarkers,
   onCopyActionJson,
   onAllPlayersKick,
-}) {
+  } = options;
   const hudEl = document.createElement('div');
   hudEl.id = 'debug-hud';
   hudEl.style.position = 'fixed';
@@ -681,6 +699,95 @@ export function createDebugPanel({
     followModeController.updateDisplay();
   }
 
+  const defFolder = gui.addFolder('Defending (U / N / I / Space)');
+  const defGui = {
+    enabled: options.liveSimTuning?.defending?.enabled ?? true,
+    autoSwitch: options.liveSimTuning?.defending?.autoSwitch?.enabled ?? true,
+    showVisuals: true,
+  };
+  defFolder
+    .add(defGui, 'enabled')
+    .name('Defending enabled')
+    .onChange((/** @type {boolean} */ v) => {
+      if (options.liveSimTuning?.defending) options.liveSimTuning.defending.enabled = v;
+    });
+  defFolder
+    .add(defGui, 'autoSwitch')
+    .name('Auto-switch')
+    .onChange((/** @type {boolean} */ v) => {
+      if (options.liveSimTuning?.defending?.autoSwitch) options.liveSimTuning.defending.autoSwitch.enabled = v;
+    });
+  defFolder
+    .add(defGui, 'showVisuals')
+    .name('Show cones/hitboxes/fouls')
+    .onChange((/** @type {boolean} */ v) => options.onDefendVisToggle?.(v));
+  defFolder.add({ fn: () => options.onForceTackle?.() }, 'fn').name('Force standing tackle');
+  defFolder.add({ fn: () => options.onForceSlide?.() }, 'fn').name('Force slide tackle');
+  defFolder.add({ fn: () => options.onResetDiscipline?.() }, 'fn').name('Reset discipline');
+  defFolder.close();
+
+  const gkFolder = gui.addFolder('Goalkeeper');
+  const gkGui = {
+    enabled: options.liveSimTuning?.goalkeeper?.enabled ?? true,
+    reflex: options.liveSimTuning?.goalkeeper?.stats?.reflex ?? 0.75,
+    handling: options.liveSimTuning?.goalkeeper?.stats?.handling ?? 0.75,
+    reach: options.liveSimTuning?.goalkeeper?.stats?.reach ?? 1.0,
+    showVisuals: true,
+    batchResult: '—',
+  };
+  gkFolder
+    .add(gkGui, 'enabled')
+    .name('GK brain enabled')
+    .onChange((/** @type {boolean} */ v) => {
+      if (options.liveSimTuning?.goalkeeper) options.liveSimTuning.goalkeeper.enabled = v;
+    });
+  gkFolder
+    .add(gkGui, 'reflex', 0, 1, 0.05)
+    .name('GK reflex')
+    .onChange((/** @type {number} */ v) => {
+      if (options.liveSimTuning?.goalkeeper?.stats) options.liveSimTuning.goalkeeper.stats.reflex = v;
+    });
+  gkFolder
+    .add(gkGui, 'handling', 0, 1, 0.05)
+    .name('GK handling')
+    .onChange((/** @type {number} */ v) => {
+      if (options.liveSimTuning?.goalkeeper?.stats) options.liveSimTuning.goalkeeper.stats.handling = v;
+    });
+  gkFolder
+    .add(gkGui, 'reach', 0.7, 1.3, 0.05)
+    .name('GK reachMult')
+    .onChange((/** @type {number} */ v) => {
+      if (options.liveSimTuning?.goalkeeper?.stats) options.liveSimTuning.goalkeeper.stats.reach = v;
+    });
+  gkFolder
+    .add(gkGui, 'showVisuals')
+    .name('Show GK visuals')
+    .onChange((/** @type {boolean} */ v) => options.onGkVisToggle?.(v));
+  const gkResCtrl = gkFolder.add(gkGui, 'batchResult').name('Batch result').disable();
+  gkFolder
+    .add(
+      {
+        fn: () => {
+          gkGui.batchResult = options.onFireGkShots?.() ?? '—';
+          gkResCtrl.updateDisplay();
+        },
+      },
+      'fn'
+    )
+    .name('Fire 50 shots at keeper');
+  gkFolder
+    .add(
+      {
+        fn: () => {
+          gkGui.batchResult = options.onRunPenaltySeries?.() ?? '—';
+          gkResCtrl.updateDisplay();
+        },
+      },
+      'fn'
+    )
+    .name('Penalty series (50)');
+  gkFolder.close();
+
   /** @param {number} idx */
   function setControlledPlayerIndex(idx) {
     locoState.controlledIdx = idx;
@@ -777,13 +884,24 @@ export function createDebugPanel({
     const ballStateStr =
       b.goalLatched === 1 ? 'LATCHED' : b.sleeping === 1 ? 'SLEEP' : b.contact === 1 ? 'ROLL' : 'AIR';
 
+    const pl = state.players;
+    const disc = state.discipline;
+    const defLine =
+      ctrlIdx >= 0
+        ? `Def: ${TACKLE_STATE_NAMES[pl.tackleState[ctrlIdx]] ?? 'NONE'}(${pl.tackleTimer[ctrlIdx].toFixed(2)}s) slideCD=${pl.slideCooldown[ctrlIdx].toFixed(2)} stretchCD=${pl.stretchCooldown[ctrlIdx].toFixed(2)} | Fouls A:${disc?.foulsA ?? 0} B:${disc?.foulsB ?? 0} lastSev=${(disc?.lastFoulSeverity ?? 0).toFixed(2)}`
+        : '';
+    const gkIdx = ctrlIdx >= 0 && pl.team[ctrlIdx] === 0 ? 11 : 0;
+    const gkLine = `GK #${gkIdx}: ${GK_STATE_NAMES[pl.gkState[gkIdx]] ?? 'SET'} react=${pl.gkReact[gkIdx].toFixed(2)}s lock=${pl.gkLock[gkIdx].toFixed(2)}s hold=${pl.gkHoldTimer[gkIdx].toFixed(2)}s tgt=(${pl.gkTargetX[gkIdx].toFixed(1)},${pl.gkTargetZ[gkIdx].toFixed(1)})`;
+
     hudEl.textContent =
       `FPS: ${fps.toFixed(1)} (${frameMs.toFixed(2)}ms) | Phys: ${stats.physicsTicksPerSec.toFixed(1)}/s | Logic: ${stats.logicTicksPerSec.toFixed(1)}/s | Paused: ${paused}\n` +
       `Tick: ${state.meta.tick} | Phase: ${state.phase} | Score: A ${state.score.A} - ${state.score.B} B | Snap: ${snapshotStatus}\n` +
       `${playerLine}\n` +
+      `${defLine}\n` +
+      `${gkLine}\n` +
       `Ball: ${ballStateStr} spd=${bSpeed.toFixed(1)} Fwd=${metrics.forwardDist.toFixed(1)}m | Cam: ${camHud.mode}/${camHud.followMode} D=${camHud.D.toFixed(1)}\n` +
       `Script: ${locoState.scriptResult}\n` +
-      `Keys: WASD/Arrows Move | J Pass | K Through | O Lob | L Shoot (+E Fin/+F Low/+T Chip/+Y Dip) | Shift Sprint | Z Walk | Q/Hold-U Jockey | H Ball | Tab Switch | R Reset | P Pause`;
+      `Keys: WASD Move | J Pass | K Through | O Lob | L Shoot (+E/F/T/Y) | U Tackle/Jockey | N Poke | I Slide | Space/Tab Switch | Q Jockey | H Ball | R Reset | P Pause`;
   }
 
   function destroy() {

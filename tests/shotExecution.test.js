@@ -1,5 +1,6 @@
 // @ts-check
 import { describe, it, expect } from 'vitest';
+import rawTuning from '../src/config/tuning.json' with { type: 'json' };
 import { loadTuning } from '../src/config/loadTuning.js';
 import { createPitchGeometry } from '../src/sim/PitchGeometry.js';
 import { createMatchState, ACTION_STATES, SHOT_TYPES } from '../src/sim/state.js';
@@ -12,7 +13,11 @@ import { runShotScript } from '../src/tools/shotScripts.js';
 import { SHOOT, PASS } from '../src/input/inputMapping.js';
 import { serve } from '../src/tools/serve.js';
 
-const tuning = loadTuning();
+const tuning = loadTuning({
+  ...rawTuning,
+  defending: { ...rawTuning.defending, enabled: false },
+  goalkeeper: { ...rawTuning.goalkeeper, enabled: false },
+});
 const pitch = createPitchGeometry(tuning.pitch);
 const dt = 1 / tuning.loop.physicsHz;
 const logicRatio = tuning.loop.physicsHz / tuning.loop.logicHz;

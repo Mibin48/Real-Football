@@ -106,6 +106,19 @@ export function computeKickPose(kind, tau, foot, cfg, out) {
     return;
   }
 
+  if (kind === 9) {
+    // TACKLE_STAND procedural lunge (0.9 -> 1.3 hip, 0.5 knee, 0.7 plant knee, +0.25 torso)
+    const u = clamp(tau, 0, 1);
+    const s = u * u * (3 - 2 * u);
+    out.kickHipPitch = 0.9 + 0.4 * s;
+    out.kickKneeFlex = 0.5 * s;
+    out.plantKneeFlex = 0.7 * s;
+    out.torsoPitch = 0.25 * s;
+    out.torsoTwist = 0.15 * s * mirror;
+    out.armSwing = -0.25 * s * mirror;
+    return;
+  }
+
   // Kicks: PASS_SHORT (1), PASS_LOFT (2), SHOT (3), VOLLEY (4)
   out.kickHipPitch = eval3Keys(c.kickHipPitch, tau);
   out.kickKneeFlex = eval3Keys(c.kickKneeFlex, tau);

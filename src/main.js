@@ -37,7 +37,12 @@ import {
   BTN_SHOOT,
 } from './sim/passing.js';
 import { setShootingDebugFlags } from './sim/shooting.js';
-import { FINESSE, CHIP, LOW, DIP } from './input/inputMapping.js';
+import { FINESSE, CHIP, LOW, DIP, SWITCH } from './input/inputMapping.js';
+import { requestTackle, requestSlide } from './sim/defending.js';
+import { createDefendView } from './render/defendView.js';
+import { createGkView } from './render/gkView.js';
+import { createBodyPoseView } from './render/bodyPose.js';
+import { runGkShotBatch, runPenaltySeries } from './tools/gkScripts.js';
 import { applyRunnerLabIntents } from './tools/passScripts.js';
 import { runShotBatch } from './tools/shotScripts.js';
 import { createEventLog } from './render/eventLog.js';
@@ -143,6 +148,30 @@ const liveSimTuning = {
     ...tuning.shootingRad,
     baseElev: { ...tuning.shootingRad.baseElev },
   },
+  defending: {
+    ...tuning.defending,
+    stand: { ...tuning.defending.stand },
+    poke: { ...tuning.defending.poke },
+    slide: { ...tuning.defending.slide },
+    stretch: { ...tuning.defending.stretch },
+    autoSwitch: { ...tuning.defending.autoSwitch },
+  },
+  goalkeeper: {
+    ...tuning.goalkeeper,
+    stats: { ...tuning.goalkeeper.stats },
+    position: { ...tuning.goalkeeper.position },
+    rush: { ...tuning.goalkeeper.rush },
+    react: { ...tuning.goalkeeper.react },
+    dive: { ...tuning.goalkeeper.dive },
+    catch: { ...tuning.goalkeeper.catch },
+    parry: { ...tuning.goalkeeper.parry },
+    tipOver: { ...tuning.goalkeeper.tipOver },
+    palm: { ...tuning.goalkeeper.palm },
+    fumble: { ...tuning.goalkeeper.fumble },
+    reflex: { ...tuning.goalkeeper.reflex },
+    distribution: { ...tuning.goalkeeper.distribution },
+    penalty: { ...tuning.goalkeeper.penalty },
+  },
 };
 
 let matchState = createMatchState(seed, tuning, pitchGeo);
@@ -160,6 +189,8 @@ const locoLabView = createLocoLabView(gameScene.scene, tuning);
 const possessionView = createPossessionView(gameScene.scene, liveSimTuning);
 const passView = createPassView(gameScene.scene, liveSimTuning);
 const shotView = createShotView(gameScene.scene, pitchGeo);
+const defendView = createDefendView(gameScene.scene, liveSimTuning);
+const gkView = createGkView(gameScene.scene, liveSimTuning, pitchGeo);
 const eventLog = createEventLog();
 
 const qualityManager = createQualityManager({
@@ -215,6 +246,8 @@ function onSimEventFanout(slot) {
 
 /** @type {Awaited<ReturnType<typeof createCharacterView>> | null} */
 let characterView = null;
+/** @type {ReturnType<typeof createBodyPoseView> | null} */
+let bodyPoseView = null;
 /** @type {'Characters' | 'Capsules'} */
 let viewMode = 'Characters';
 /** @type {ReturnType<typeof runClipMeasureTool> | null} */
@@ -227,6 +260,7 @@ const defaultAnimStats = { wIdle: 1, wWalk: 0, wJog: 0, wSprint: 0, leanPitch: 0
 createCharacterView(gameScene.scene, tuning, matchState)
   .then((cv) => {
     characterView = cv;
+    bodyPoseView = createBodyPoseView(cv.getInstances(), cv.getBaseInnerY());
     playersView.setCapsulesVisible(viewMode !== 'Characters');
     cv.setVisible(viewMode === 'Characters');
   })
@@ -399,6 +433,8 @@ const loop = createLoop({
     } else {
       inp.moveX[0] = latestSample.worldX;
       inp.moveY[0] = latestSample.worldZ;
+      inp.dirX[0] = latestSample.worldX;
+      inp.dirZ[0] = latestSample.worldZ;
       inp.sprint[0] = latestSample.sprint;
       inp.jockey[0] = latestSample.jockey;
       inp.held[0] = latestSample.held;
@@ -411,6 +447,10 @@ const loop = createLoop({
         inp.pressed[0] = pendingGuiPressed;
         inp.released[0] = 0;
         pendingGuiPressed = 0;
+      }
+      if ((inp.pressed[0] & SWITCH) !== 0) {
+        inp.lastSwitchTick[0] = matchState.meta.tick;
+        cycleControlledPlayer(0);
       }
       if (inp.jockey[0] === 1) {
         inp.jockeyTargetX[0] = matchState.ball.pos[0];
@@ -429,6 +469,10 @@ const loop = createLoop({
 
     if (matchState.scenario.id === 'runnerLab') {
       applyRunnerLabIntents(matchState, runnerFlags.diagonal, runnerFlags.touchline);
+    } else if (matchState.scenario.id === 'tackleLab' || matchState.scenario.id === 'slideLab') {
+      matchState.players.intentX[9] = 1;
+      matchState.players.intentZ[9] = 0;
+      matchState.players.intentSprint[9] = 0;
     }
 
     physicsStep(matchState, dt, liveSimTuning, pitchGeo);
@@ -522,6 +566,9 @@ const loop = createLoop({
     possessionView.update(matchState, alpha, rawDt);
     passView.update(matchState, alpha, rawDt);
     shotView.update(matchState);
+    defendView.update(matchState, rawDt);
+    gkView.update(matchState);
+    if (bodyPoseView) bodyPoseView.update(matchState);
     cameraRig.update(matchState, alpha, rawDt, loop.isPaused());
     debugPanel.update(
       gameScene.engine.getFps(),
@@ -1057,6 +1104,49 @@ const debugPanel = createDebugPanel({
   },
   onActionSpeedRatioWarn: (v) => {
     characterView?.getActionLayer().setSpeedRatioWarn(v);
+  },
+  liveSimTuning,
+  onForceTackle: () => {
+    queuedSimActions.push(() => {
+      const idx = findControlledIndex(matchState);
+      if (idx >= 0) requestTackle(matchState, idx, -1, false, liveSimTuning);
+    });
+  },
+  onForceSlide: () => {
+    queuedSimActions.push(() => {
+      const idx = findControlledIndex(matchState);
+      if (idx >= 0) {
+        requestSlide(
+          matchState,
+          idx,
+          Math.sin(matchState.players.rotY[idx]),
+          Math.cos(matchState.players.rotY[idx]),
+          liveSimTuning
+        );
+      }
+    });
+  },
+  onDefendVisToggle: (v) => defendView.setVisible(v),
+  onGkVisToggle: (v) => gkView.setVisible(v),
+  onFireGkShots: () => {
+    const r = runGkShotBatch(liveSimTuning, pitchGeo, { shots: 50 });
+    console.table([r]);
+    return `GK(50): saves=${r.saves}/${r.onTarget} (${(r.saveRate * 100).toFixed(0)}%) C/P/T/Pm/F=${r.saveKinds.join('/')}`;
+  },
+  onRunPenaltySeries: () => {
+    const r = runPenaltySeries(liveSimTuning, pitchGeo, 50);
+    console.table([r]);
+    return `Pen(50): saves=${r.saves} goals=${r.goals} (${(r.saveRate * 100).toFixed(0)}%)`;
+  },
+  onResetDiscipline: () => {
+    queuedSimActions.push(() => {
+      matchState.discipline.yellow.fill(0);
+      matchState.discipline.red.fill(0);
+      matchState.discipline.foulsA = 0;
+      matchState.discipline.foulsB = 0;
+      matchState.discipline.lastFoulTick = -1;
+      matchState.discipline.lastFoulSeverity = 0;
+    });
   },
   onActionPreviewClip: (key) => {
     characterView?.getActionLayer().setPreviewClip(key);

@@ -561,4 +561,80 @@ export const SCENARIOS = [
       syncPrevTransforms(state);
     },
   },
+  {
+    id: 'tackleLab',
+    label: '21. Tackle Lab',
+    apply(state, geometry, tuning) {
+      resetShootingRuntime();
+      resetToKickoffFormation(state, geometry);
+      parkPlayers(state, geometry);
+      state.players.controlledBy.fill(-1);
+      state.players.controlledBy[14] = 0;
+
+      const goalB = geometry.getGoalCenter('B');
+      setPlayerPos(state, 9, 0, 0, 0);
+      state.players.rotY[9] = TEAM_A_FACING_Y;
+
+      setPlayerPos(state, 14, 12, 0, 0);
+      state.players.rotY[14] = TEAM_B_FACING_Y;
+
+      setPlayerPos(state, 11, goalB.x - 0.5, 0, 0);
+      state.players.rotY[11] = TEAM_B_FACING_Y;
+
+      finalizeScenario(state, 'tackleLab', PHASES.OPEN_PLAY);
+      setBallGroundPos(state, tuning.ballControl.holdDistance, 0, tuning);
+      state.ball.possessor = 9;
+      syncPrevTransforms(state);
+    },
+  },
+  {
+    id: 'slideLab',
+    label: '22. Slide Lab',
+    apply(state, geometry, tuning) {
+      resetShootingRuntime();
+      resetToKickoffFormation(state, geometry);
+      parkPlayers(state, geometry);
+      state.players.controlledBy.fill(-1);
+      state.players.controlledBy[14] = 0;
+
+      const goalB = geometry.getGoalCenter('B');
+      setPlayerPos(state, 9, 0, 0, 0);
+      state.players.rotY[9] = TEAM_A_FACING_Y;
+
+      setPlayerPos(state, 14, -8, 0, -2.5);
+      state.players.rotY[14] = TEAM_A_FACING_Y;
+
+      setPlayerPos(state, 11, goalB.x - 0.5, 0, 0);
+      state.players.rotY[11] = TEAM_B_FACING_Y;
+
+      finalizeScenario(state, 'slideLab', PHASES.OPEN_PLAY);
+      setBallGroundPos(state, tuning.ballControl.holdDistance, 0, tuning);
+      state.ball.possessor = 9;
+      syncPrevTransforms(state);
+    },
+  },
+  {
+    id: 'gkLab',
+    label: '23. GK Lab',
+    apply(state, geometry, tuning) {
+      resetShootingRuntime();
+      resetToKickoffFormation(state, geometry);
+      parkPlayers(state, geometry);
+      state.players.controlledBy.fill(-1);
+      state.players.controlledBy[9] = 0;
+
+      const goalB = geometry.getGoalCenter('B');
+      const sx = goalB.x - 18;
+      setPlayerPos(state, 9, sx, 0, 0);
+      state.players.rotY[9] = TEAM_A_FACING_Y;
+
+      setPlayerPos(state, 11, goalB.x - 0.5, 0, 0);
+      state.players.rotY[11] = TEAM_B_FACING_Y;
+
+      finalizeScenario(state, 'gkLab', PHASES.OPEN_PLAY);
+      setBallGroundPos(state, sx + tuning.ballControl.holdDistance, 0, tuning);
+      state.ball.possessor = 9;
+      syncPrevTransforms(state);
+    },
+  },
 ];
